@@ -65,6 +65,7 @@ function renderExView(){
   if(hist.length||prog){
     let hb='';
     if(prog)hb+=`<div class="prog-hint ${prog.action}" style="cursor:default">${prog.action==='hold'?'→':'↑'} ${esc(prog.msg)}</div>`;
+    const sx=stallInfo(name);if(sx?.mode&&sx.mode!=='snooze')hb+=`<button class="stall-row" data-n="${dn}" onclick="closeExView();openStall(this.dataset.n)"><b>${sx.mode==='stalled'?(sx.check.st==='down'?'📉 Retrocede':'⏸ Estancado'):'🧪 En prueba: '+esc(PPCore.STEP_NAMES[sx.step.id])}</b><span>Ver qué cambiar ›</span></button>`;
     hb+=hist.map(x=>`<div class="exv-hrow"><span>${fmtDate(x.date)}</span><div>${(x.ex.sets||[]).filter(isWorkSet).map(s=>`<i>${s.kg??'–'}×${s.reps??'–'}${effTag(s.rpe)}</i>`).join('')||'<i>—</i>'}</div></div>`).join('');
     if(best)hb+=`<div class="exv-best">🏆 Mejor e1RM: <b>${best} kg</b></div>`;
     h+=sec('Tu historial',hb);

@@ -30,7 +30,7 @@ function renderDayPanel(){
         </div>`;
       const meta=[sessMetaTag(s),sessReadyTag(s)].filter(Boolean).join(' · ');
       if(meta)html+=`<div style="font-size:10px;color:var(--t2);font-family:var(--mono);margin:-2px 0 4px">${meta}</div>`;
-      s.exercises?.slice(0,3).forEach(e=>{const ds2=e.sets?.filter(s=>s.done||s.kg).length||0;html+=`<div style="font-size:11px;color:var(--t2);padding:2px 0">${esc(e.name)} — ${ds2} series</div>`;});
+      s.exercises?.slice(0,3).forEach(e=>{const ds2=e.sets?.filter(isWorkSet).length||0;html+=`<div style="font-size:11px;color:var(--t2);padding:2px 0">${esc(e.name)} — ${ds2} series</div>`;});
       if((s.exercises?.length||0)>3)html+=`<div style="font-size:11px;color:var(--t3)">+${s.exercises.length-3} más</div>`;
       html+=`<div style="display:flex;gap:12px;margin-top:6px">
         <button onclick="openSessionDetail(${s.id})" style="background:none;border:none;color:var(--blue);font-size:11px;cursor:pointer;font-family:var(--font);padding:0">Ver detalle</button>
@@ -107,7 +107,7 @@ function renderTmplRestMode(){
 function setTmplRestMode(m){if(!activeSess?.isTmplEdit)return;collectInputs();activeSess.restMode=m;renderTmplRestMode();renderSessExs();}
 function tmplRestInput(){if(!activeSess?.isTmplEdit)return;collectInputs();activeSess.rest=Math.max(15,parseInt(document.getElementById('tmpledit-rest').value)||90);renderSessExs();}
 // Descanso de un ejercicio en la sesión o rutina abierta
-function exRestNow(ex){const a=activeSess||{};return PPCore.exRest(ex,a.rest||90,a.restMode,a.isTmplEdit?null:a.readiness?.score);}
+function exRestNow(ex){const a=activeSess||{},r=PPCore.exRest(ex,a.rest||90,a.restMode,a.isTmplEdit?null:a.readiness?.score);return ex.step==='rest'?stepRest(ex,r):r;}
 const fmtRest=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 // ── Descanso dividido (unilaterales en multiarticulares: búlgaras, zancadas, remo a una mano…) ──
 // Con el botón ⇄ activo, la serie se marca en dos toques: lado A → medio descanso → lado B → medio descanso.
@@ -211,12 +211,12 @@ function openSessionDetail(id){
   const sess=(db.sessions||[]).find(s=>s.id===id);if(!sess)return;
   const prs=getPRsForSession(sess);
   const prCount=prs.size;
-  const totalSets=(sess.exercises||[]).reduce((a,ex)=>a+(ex.sets?.filter(s=>s.kg||s.reps).length||0),0);
+  const totalSets=(sess.exercises||[]).reduce((a,ex)=>a+(ex.sets?.filter(s=>(s.kg||s.reps)&&!isWarm(s)).length||0),0);
   const totalVol=Math.round((sess.exercises||[]).reduce((a,ex)=>a+(ex.sets||[]).reduce((b,s)=>b+((s.kg||0)*(s.reps||0)),0),0));
-  const totalReps=(sess.exercises||[]).reduce((a,ex)=>a+(ex.sets||[]).reduce((b,s)=>b+(s.reps||0),0),0);
+  const totalReps=(sess.exercises||[]).reduce((a,ex)=>a+(ex.sets||[]).reduce((b,s)=>b+(isWarm(s)?0:s.reps||0),0),0);
   const metaLine=sessMetaTag(sess);
   const muscleReps={};
-  (sess.exercises||[]).forEach(ex=>{const r=(ex.sets||[]).filter(s=>s.reps).reduce((a,s)=>a+(s.reps||0),0);muscleReps[ex.muscle]=(muscleReps[ex.muscle]||0)+r;});
+  (sess.exercises||[]).forEach(ex=>{const r=(ex.sets||[]).filter(s=>s.reps&&!isWarm(s)).reduce((a,s)=>a+(s.reps||0),0);muscleReps[ex.muscle]=(muscleReps[ex.muscle]||0)+r;});
   const muscleBarColors=Object.fromEntries(Object.entries(MC).map(([k,v])=>[k,v[1]]));
   let html=`<div style="margin-bottom:16px">
     <div style="font-size:11px;color:var(--t3);font-family:var(--mono);margin-bottom:4px">${fmtFull(sess.date)}</div>
@@ -247,9 +247,9 @@ function openSessionDetail(id){
         <span style="font-size:10px;font-weight:500;padding:2px 7px;border-radius:6px;background:${mc[0]};color:${mc[1]};font-family:var(--mono)">${esc(ex.muscle)}</span>
       </div>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:4px;align-items:center;margin-bottom:4px"><span style="font-size:10px;color:var(--t3);width:60px;font-family:var(--mono)">Serie</span><span style="font-size:10px;color:var(--t3);font-family:var(--mono)">Peso / Reps / ${effName()}</span></div>`;
-    (ex.sets||[]).filter(s=>s.kg||s.reps).forEach((s,si)=>{
-      const rm=calcE1RM(s.kg,s.reps,s.rpe);
-      html+=`<div class="detail-set-row"><div class="detail-set-num">${si+1}</div><div class="detail-set-info">${s.kg||'—'} kg × ${s.reps||'—'} reps${effTag(s.rpe)}${rm?` <span style="color:var(--blue);font-size:10px">e1RM ${rm}</span>`:''}${s.restS!=null?` <span style="color:var(--t3);font-size:10px">⏱ ${Math.floor(s.restS/60)}:${String(s.restS%60).padStart(2,'0')}</span>`:''}${s.hr?` <span style="color:var(--red);font-size:10px">❤ ${s.hr.avg}/${s.hr.max}</span>`:''}</div></div>`;
+    (ex.sets||[]).filter(s=>s.kg||s.reps).forEach((s,si,arr)=>{
+      const rm=PPCore.isE1Set(s)?calcE1RM(s.kg,s.reps,s.rpe):null;
+      html+=`<div class="detail-set-row"><div class="detail-set-num">${isWarm(s)?'W':setNo({sets:arr},si)}</div><div class="detail-set-info">${s.kg||'—'} kg × ${s.reps||'—'} reps${effTag(s.rpe)}${rm?` <span style="color:var(--blue);font-size:10px">e1RM ${rm}</span>`:''}${s.restS!=null?` <span style="color:var(--t3);font-size:10px">⏱ ${Math.floor(s.restS/60)}:${String(s.restS%60).padStart(2,'0')}</span>`:''}${s.hr?` <span style="color:var(--red);font-size:10px">❤ ${s.hr.avg}/${s.hr.max}</span>`:''}</div></div>`;
     });
     if(ex.notes)html+=`<div style="font-size:11px;color:var(--t3);margin-top:6px;font-style:italic">${esc(ex.notes)}</div>`;
     html+='</div>';
@@ -288,37 +288,28 @@ async function deleteSession(id){
 // Con mesociclo activo, las series de cada ejercicio se ajustan a la semana (más series o descarga)
 // Antes de empezar: tiempo disponible y check-in de recuperación (js/registro.js) → startFromTmplNow
 function startFromTmpl(tid){const t=(db.templates||[]).find(t=>t.id===tid);if(!t)return;if(sessBusy())return;openPreSess(tid);}
-function startFromTmplNow(tid,opt={}){const t=(db.templates||[]).find(t=>t.id===tid);if(!t)return;const ns=PPCore.mesoSets(db.profile,db.templates,t,sessDay());
-  const f=opt.loadFactor||1;
-  let exs=t.exercises.map((ex,i)=>({name:ex.name,muscle:ex.muscle,notes:'',sets:Array.from({length:Math.max(1,Math.round((ns[i]||ex.sets||3)*f))},()=>({kg:null,reps:null,rpe:null,done:false}))}));
-  const madj=opt.muscles?PPCore.muscleAdjust(exs,opt.muscles):[]; // cansancio / agujetas / dolor por músculo
-  const plan=opt.timeBudget?planTimeBudget(exs,t.rest,opt.timeBudget,t.restMode):null;
-  if(plan)exs=plan.exs;
-  startSess(t.name,exs,t.rest);
+function tmplExs(t,opt={}){
+  const day=sessDay(),ns=PPCore.mesoSets(db.profile,db.templates,t,day);
+  return buildExs(t.exercises.map((ex,i)=>({name:ex.name,muscle:ex.muscle,n:ns[i]||ex.sets||3})),t.rest,t.restMode,{...opt,day});
+}
+function startFromTmplNow(tid,opt={}){
+  const t=(db.templates||[]).find(t=>t.id===tid);if(!t)return;
+  const b=tmplExs(t,opt);
+  startSess(t.name,b.exs,t.rest);
   if(!activeSess)return;
-  activeSess.restMode=t.restMode||'auto';
-  activeSess.plannedSets=t.exercises.reduce((a,ex,i)=>a+(ns[i]||ex.sets||3),0);
-  if(opt.timeBudget){activeSess.timeBudget=opt.timeBudget;activeSess.timePlan=plan?{estMin:plan.estMin,cut:plan.cut}:null;}
-  if(opt.readiness)activeSess.readiness=opt.readiness;
-  if(madj.length)activeSess.muscleAdj=madj;
+  activeSess.restMode=t.restMode||'auto';applySessOpt(b,opt);
   renderSessExs();
 }
 // Repetir una sesión pasada: mismas series que aquel día, con los ajustes de la hoja «Antes de empezar»
+function repeatExs(src,opt={}){
+  return buildExs(src.exercises.map(ex=>{const w=(ex.sets||[]).filter(isWarm).length;return{name:ex.name,muscle:ex.muscle,n:Math.max(1,(ex.sets||[]).length-w),warm:w};}),src.rest||90,src.restMode,{...opt,day:todayStr()});
+}
 function startRepeatNow(src,opt={}){
   if(!src?.exercises)return;
-  const f=opt.loadFactor||1,base=src.exercises.map(ex=>Math.max(1,(ex.sets||[]).length));
-  let exs=src.exercises.map((ex,i)=>({name:ex.name,muscle:ex.muscle,notes:'',sets:Array.from({length:Math.max(1,Math.round(base[i]*f))},()=>({kg:null,reps:null,rpe:null,done:false}))}));
-  const madj=opt.muscles?PPCore.muscleAdjust(exs,opt.muscles):[];
-  const rest=src.rest||90;
-  const plan=opt.timeBudget?planTimeBudget(exs,rest,opt.timeBudget,src.restMode):null;
-  if(plan)exs=plan.exs;
-  startSess(src.name||'Entrenamiento',exs,rest,todayStr());
+  const b=repeatExs(src,opt);
+  startSess(src.name||'Entrenamiento',b.exs,src.rest||90,todayStr());
   if(!activeSess)return;
-  activeSess.restMode=src.restMode||(db.templates||[]).find(t=>t.name===src.name)?.restMode||'auto';
-  activeSess.plannedSets=base.reduce((a,b)=>a+b,0);
-  if(opt.timeBudget){activeSess.timeBudget=opt.timeBudget;activeSess.timePlan=plan?{estMin:plan.estMin,cut:plan.cut}:null;}
-  if(opt.readiness)activeSess.readiness=opt.readiness;
-  if(madj.length)activeSess.muscleAdj=madj;
+  activeSess.restMode=src.restMode||(db.templates||[]).find(t=>t.name===src.name)?.restMode||'auto';applySessOpt(b,opt);
   renderSessExs();
 }
 function startBlank(){startSess('Entrenamiento',[]);}
@@ -327,7 +318,7 @@ function sessBusy(){if(!sessCanLeave())return false;toast('Ya hay un entrenamien
 function startSess(name,exercises,rest,date){
   if(sessBusy())return;
   prefetchGifs(exercises.map(e=>e.name));
-  activeSess={name,exercises,rest:rest||90,date:date||sessDay()};
+  activeSess={name,exercises:exercises.map(addRamp),rest:rest||90,date:date||sessDay()};
   // Wall-clock anchor: setInterval is throttled/suspended when the screen locks,
   // so elapsed time is DERIVED from sessStartTs, never accumulated tick by tick.
   sessStartTs=Date.now();
@@ -377,13 +368,13 @@ function renderSessExs(){
   persistActive();
 }
 // Set-type styling (module-level: was rebuilt inside the loop for every set)
-const SET_COLORS={normal:'var(--t3)',warmup:'#fbbf24',dropset:'#f472b6',failure:'#f87171',preex:'#34d399',restpause:'#a78bfa',superset:'#4f8ef7'};
-const SET_BG={normal:'',warmup:'rgba(251,191,36,.1)',dropset:'rgba(244,114,182,.1)',failure:'rgba(248,113,113,.1)',preex:'rgba(52,211,153,.1)',restpause:'rgba(167,139,250,.1)',superset:'rgba(79,142,247,.1)'};
-const SET_ABBR2={normal:'',warmup:'W',dropset:'D',failure:'F',preex:'P',restpause:'R',superset:'S'};
+const SET_COLORS={normal:'var(--t3)',warmup:'#fbbf24',dropset:'#f472b6',failure:'#f87171',preex:'#34d399',restpause:'#a78bfa',superset:'#4f8ef7',cluster:'#2dd4bf',partials:'#facc15'};
+const SET_BG={normal:'',warmup:'rgba(251,191,36,.1)',dropset:'rgba(244,114,182,.1)',failure:'rgba(248,113,113,.1)',preex:'rgba(52,211,153,.1)',restpause:'rgba(167,139,250,.1)',superset:'rgba(79,142,247,.1)',cluster:'rgba(45,212,191,.1)',partials:'rgba(250,204,21,.1)'};
+const SET_ABBR2={normal:'',warmup:'W',dropset:'D',failure:'F',preex:'P',restpause:'R',superset:'S',cluster:'C',partials:'L'};
 // Renders ONE set row — used by renderExCard and by addSet() for targeted appends
 function renderSetRow(ex,ei,si){
   const s=ex.sets[si];
-  const lv=getLastEx(ex.name)?.sets?.[si];
+  const lv=prevSet(ex,si);
   const tg=setTarget(ex,si); // objetivo: serie anterior de hoy · doble progresión · sesión anterior (nunca el RPE)
   const im=NUMPAD?'inputmode="none" onfocus="npOpen(this)"':'inputmode="decimal"';
   const stype=s.type||'normal';
@@ -391,14 +382,14 @@ function renderSetRow(ex,ei,si){
   const btnBg=s.done?'var(--green)':(SET_BG[stype]||'transparent');
   const btnBorder=s.done?'var(--green)':SET_COLORS[stype];
   const btnColor=s.done?'#000':SET_COLORS[stype];
-  const btnLabel=s.done?'✓':(SET_ABBR2[stype]||(si+1));
+  const btnLabel=s.done?'✓':(SET_ABBR2[stype]||setNo(ex,si));
   return `<div class="set-row" id="sr_${ei}_${si}" style="background:${rowBg};border-radius:6px"><button class="set-num" id="sn_${ei}_${si}" onclick="openSetType(${ei},${si})" style="background:${btnBg};border:1px solid ${btnBorder};border-radius:6px;cursor:pointer;color:${btnColor};width:22px;height:22px;display:grid;place-items:center;font-size:10px;font-weight:700;font-family:var(--mono)">${btnLabel}</button><div class="prev-cell" onclick="fillFromPrev(${ei},${si})" title="Rellenar">${lv&&(lv.kg!=null||lv.reps!=null)?((lv.kg??"–")+"x"+(lv.reps??"–")):"—"}</div><input type="number" ${im} id="kg_${ei}_${si}" value="${s.kg??""}" placeholder="${tg?.kg??"kg"}" min="0" step="0.5" oninput="onSetInput(${ei},${si})"><input type="number" ${im} id="rp_${ei}_${si}" value="${s.reps??""}" placeholder="${tg?.reps??"reps"}" min="1" max="60" step="1" oninput="onSetInput(${ei},${si})"><input type="number" ${im} id="rpe_${ei}_${si}" value="${effShow(s.rpe)}" placeholder="${effMode()}" min="${effMode()==='rir'?0:5}" max="${effMode()==='rir'?5:10}" step="0.5" oninput="onSetInput(${ei},${si})"><button class="check-btn${s.done?" done":s.half?" half":""}" onclick="toggleDone(${ei},${si})">${s.done?"✓":s.half?"½":"○"}</button></div>`;
 }
 function renderExCard(ex,ei){
   const mc=MC[ex.muscle]||['#1e1e1e','#9ca3af'];
   const prevMaxRM=getMaxE1RM(ex.name);
   const sets=ex.sets.map((_,si)=>renderSetRow(ex,ei,si)).join('');
-  const initRMs=(ex.sets||[]).map(st=>calcE1RM(st.kg,st.reps,st.rpe)).filter(Boolean);
+  const initRMs=(ex.sets||[]).filter(PPCore.isE1Set).map(st=>calcE1RM(st.kg,st.reps,st.rpe)).filter(Boolean);
   const initBest=initRMs.length?Math.max(...initRMs):null;
   const e1rmRow=`<div class="e1rm-row" id="e1rm_${ei}">
     <span class="e1rm-curr" id="e1rm-curr_${ei}">e1RM: ${initBest?initBest+' kg':'—'}</span>
@@ -408,17 +399,17 @@ function renderExCard(ex,ei){
   const dlw=(activeSess&&!activeSess.isTmplEdit)?mesoNow(activeSess.date):null;
   const prog=(activeSess&&!activeSess.isTmplEdit&&!activeSess.editing&&!dlw?.deload)?getProgression(ex.name):null;
   const progRow=dlw?.deload?deloadHintHtml(ex):prog?`<div class="prog-hint ${prog.action}" onclick="applyProgression(${ei})" title="Toca para rellenar las series vacías">${prog.action==='hold'?'→':'↑'} ${esc(prog.msg)}</div>`:'';
-  return `<div class="ec" id="ec_${ei}">
-    <div class="ec-head">
+  return `<div class="ec${ex.ss?' has-ss':''}" id="ec_${ei}">
+    ${ssBandHtml(ex,ei)}<div class="ec-head">
       <span class="drag-handle" onpointerdown="rdDown(event,${ei})" title="Mantén y arrastra para cambiar el orden" aria-label="Mover ejercicio">⠿</span>
       ${thumbHtml(ex.name,'exthumb sm')}
       <span class="ec-name" data-exn="${esc(ex.name)}" onclick="openExView(this.dataset.exn)" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">${esc(ex.name)}</span>
       <span class="ec-tag" style="background:${mc[0]};color:${mc[1]}">${esc(ex.muscle)}</span>${ex.optional?'<span class="ec-opt" title="Fuera del tiempo disponible: hazlo si te sobra tiempo">Opcional</span>':''}
       <button class="ec-menu-btn" onclick="openCtx(${ei})">⋯</button>
     </div>
-    <div class="ec-sub"><span class="ec-rest" title="Descanso entre series">⏱ ${ex.split&&canSplit(ex)&&!activeSess?.isTmplEdit?fmtRest(halfRest(exRestNow(ex)))+' + '+fmtRest(halfRest(exRestNow(ex)))+' <small>(un lado · otro lado)</small>':fmtRest(exRestNow(ex))+' <small>descanso</small>'}</span>${splitBtnHtml(ex,ei)}</div>
+    <div class="ec-sub"><span class="ec-rest" title="Descanso entre series">⏱ ${ex.split&&canSplit(ex)&&!activeSess?.isTmplEdit?fmtRest(halfRest(exRestNow(ex)))+' + '+fmtRest(halfRest(exRestNow(ex)))+' <small>(un lado · otro lado)</small>':fmtRest(exRestNow(ex))+' <small>descanso</small>'}</span>${warmBtnHtml(ex,ei)}${splitBtnHtml(ex,ei)}</div>
     ${ex.adj&&PPCore.MUSCLE_ST[ex.adj.st]?`<div class="ec-adj st-${ex.adj.st}">${esc(ex.adj.txt)}</div>`:''}
-    ${progRow}
+    ${ex.subFor?`<div class="ec-subfor">🔁 Hoy en lugar de ${esc(ex.subFor)}</div>`:''}${progRow}${dlw?.deload?'':stallRowHtml(ex)}
     <div class="sets-head"><div></div><div class="sh-col">ant.</div><div class="sh-col">kg</div><div class="sh-col">reps</div><div class="sh-col">${effMode()}</div><div></div></div>
     <div id="sets_${ei}">${sets}</div>
     <div class="ec-footer">
@@ -442,8 +433,7 @@ function renderOneEx(ei){
 // Fill from previous values on tick (or click prev cell)
 function fillFromPrev(ei,si){
   if(!activeSess)return;
-  const last=getLastEx(activeSess.exercises[ei].name);
-  const lv=last?.sets?.[si];
+  const lv=prevSet(activeSess.exercises[ei],si);
   if(!lv)return;
   const kgEl=document.getElementById(`kg_${ei}_${si}`);
   const rpEl=document.getElementById(`rp_${ei}_${si}`);
@@ -479,12 +469,13 @@ function parseRepRange(str){
 }
 function getProgression(exName){
   const last=getLastEx(exName);if(!last)return null;
-  const ws=(last.sets||[]).filter(s=>s.kg!=null&&s.reps&&(s.type||'normal')!=='warmup');
+  const rs=stepRangeStart(exName,last);if(rs)return rs; // rango de reps en prueba: primer día, con el peso recalculado
+  const ws=(last.sets||[]).filter(s=>s.kg!=null&&s.reps&&PPCore.isE1Set(s));
   if(!ws.length)return null;
   const topKg=Math.max(...ws.map(s=>s.kg));
   if(!(topKg>0))return null;
   const work=ws.filter(s=>s.kg===topKg);
-  const range=parseRepRange(ALL_EX.find(e=>normExName(e.name)===normExName(exName))?.reps);
+  const range=stepRange(exName)||parseRepRange(ALL_EX.find(e=>normExName(e.name)===normExName(exName))?.reps);
   const rpes=work.map(s=>s.rpe).filter(r=>r!=null);
   const maxRpe=rpes.length?Math.max(...rpes):8;
   const minReps=Math.min(...work.map(s=>s.reps));
@@ -531,7 +522,7 @@ function applyProgression(ei){
 // Recompute the e1RM line + PR flag for one card from activeSess data
 function updateE1RMRow(ei){
   const ex=activeSess?.exercises[ei];if(!ex)return;
-  const allRMs=ex.sets.map(st=>calcE1RM(st.kg,st.reps,st.rpe)).filter(Boolean);
+  const allRMs=ex.sets.filter(PPCore.isE1Set).map(st=>calcE1RM(st.kg,st.reps,st.rpe)).filter(Boolean);
   const bestCurr=allRMs.length?Math.max(...allRMs):null;
   const currEl=document.getElementById(`e1rm-curr_${ei}`);
   if(currEl)currEl.textContent=bestCurr?`e1RM: ${bestCurr} kg`:'e1RM: —';
@@ -551,6 +542,7 @@ function onSetInput(ei,si){
   // Si escribes el RIR/RPE en la casilla de esa serie, la pregunta flotante sobra: se quita sola
   if(rpe!=null&&typeof rirTarget!=='undefined'&&rirTarget&&rirTarget.ei===ei&&rirTarget.si===si)hideRirAsk();
   updateE1RMRow(ei);
+  if(!isWarm(s)&&activeSess.exercises[ei].sets.some(x=>x.ramp&&!x.done))refreshTargets(ei); // la rampa sigue al peso de trabajo
   persistActive();
 }
 function toggleDone(ei,si){
@@ -587,13 +579,18 @@ function toggleDone(ei,si){
   s.done=!s.done;
   if(s.done&&!activeSess.editing&&!activeSess.isTmplEdit){
     // Hora de la serie y descanso real desde la anterior (menos ~3 s por repetición de la propia serie)
-    const now=Date.now(),prev=Math.max(0,...activeSess.exercises.flatMap(e=>e.sets.map(x=>x!==s&&x.done&&x.doneAt?x.doneAt:0)));
+    // En superserie cuenta desde la anterior del MISMO ejercicio; tras un calentamiento no se mide (no es descanso entre series)
+    const now=Date.now(),seen=(ex.ss?[ex]:activeSess.exercises).flatMap(e=>e.sets.filter(x=>x!==s&&x.done&&x.doneAt)).sort((a,b)=>b.doneAt-a.doneAt)[0],prev=seen&&!isWarm(seen)?seen.doneAt:0;
     s.doneAt=now;
     const gap=prev?(now-prev)/1000:null;
     if(gap!=null&&gap<=20*60)s.restS=Math.max(0,Math.round(gap-3*(s.reps||0)));else delete s.restS;
   }else if(!s.done){delete s.doneAt;delete s.restS;}
-  if(s.done){vib(30);startRest(split&&wasHalf?halfRest(exRestNow(ex)):exRestNow(ex));if((s.type||'normal')!=='warmup'&&!hasRpe(s))askRir(ei,si);else hideRirAsk();}
-  else hideRirAsk();
+  if(s.done){
+    vib(30);
+    const nx=activeSess.editing||activeSess.isTmplEdit?null:isWarm(s)?{rest:Math.min(PPCore.WARM_REST,exRestNow(ex))}:ex.ss?ssNext(ei):null;
+    if(nx?.go!=null)ssGo(nx.go);else startRest(nx?.rest??(split&&wasHalf?halfRest(exRestNow(ex)):exRestNow(ex)));
+    if((s.type||'normal')!=='warmup'&&!hasRpe(s))askRir(ei,si);else hideRirAsk();
+  }else hideRirAsk();
   const btn=document.querySelector(`#sr_${ei}_${si} .check-btn`);
   const num=document.getElementById(`sn_${ei}_${si}`);
   if(btn){btn.classList.toggle('done',s.done);btn.classList.remove('half');btn.textContent=s.done?'✓':'○';}
@@ -645,7 +642,7 @@ function collectInputs(){
 async function finishSession(){
   if(!activeSess)return;
   collectInputs();clearInterval(timerIv);
-  activeSess.exercises.forEach(ex=>{const rms=ex.sets.filter(s=>s.kg&&s.reps).map(s=>calcE1RM(s.kg,s.reps,s.rpe));ex.best_e1rm=rms.length?Math.max(...rms):null;});
+  activeSess.exercises.forEach(ex=>{const rms=ex.sets.filter(s=>s.kg&&s.reps&&PPCore.isE1Set(s)).map(s=>calcE1RM(s.kg,s.reps,s.rpe));ex.best_e1rm=rms.length?Math.max(...rms):null;});
   activeSess.name=document.getElementById('sess-name').value||'Entrenamiento';
   const valid=activeSess.exercises.filter(ex=>ex.sets.some(s=>s.kg||s.reps));
   if(!valid.length){timerIv=setInterval(updateTimer,1000);toast('Añade al menos una serie');return;}
@@ -712,7 +709,10 @@ window.addEventListener('blur',()=>{if(rd)rdUp();});
 function openCtx(ei){
   const ex=activeSess?.exercises[ei];
   document.getElementById('ctx-title').textContent=ex?.name||'Opciones';
-  document.getElementById('ctx-menu').innerHTML=`
+  const live=ex&&!activeSess.isTmplEdit&&!activeSess.editing;
+  document.getElementById('ctx-menu').innerHTML=(live?`
+    <button class="ctx-item" onclick="closeCtx();openSubs(${ei})">
+      <svg viewBox="0 0 24 24"><path d="M16 3l4 4-4 4"/><path d="M20 7H4"/><path d="M8 21l-4-4 4-4"/><path d="M4 17h16"/></svg>Máquina ocupada: ver sustitutos</button>`:'')+`
     <button class="ctx-item" onclick="ctxReplace(${ei})">
       <svg viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>Reemplazar ejercicio</button>
     <button class="ctx-item danger" onclick="removeEx(${ei})">
@@ -721,7 +721,7 @@ function openCtx(ei){
 }
 function closeCtx(e){if(!e||e.target===document.getElementById('ov-ctx'))document.getElementById('ov-ctx').classList.remove('on');}
 function ctxReplace(ei){closeCtx();pickerTarget={type:'replace',ei};openPicker('replace');}
-function removeEx(ei){closeCtx();if(!activeSess)return;collectInputs();activeSess.exercises.splice(ei,1);renderSessExs();}
+function removeEx(ei){closeCtx();if(!activeSess)return;collectInputs();const pi=ssPartner(ei);if(pi>=0)delete activeSess.exercises[pi].ss;activeSess.exercises.splice(ei,1);renderSessExs();}
 
 // ═══ EXERCISE PICKER ═══
 function openPicker(targetOrMode){
@@ -762,7 +762,7 @@ function selectEx(name,muscle){
   const target=pickerTarget;
   document.getElementById('ov-picker').classList.remove('on');pickerTarget=null;
   if(!target)return;
-  if(target==='add'){if(!activeSess)return;activeSess.exercises.push({name,muscle,notes:'',sets:[{kg:null,reps:null,rpe:null,done:false},{kg:null,reps:null,rpe:null,done:false},{kg:null,reps:null,rpe:null,done:false}]});renderSessExs();}
-  else if(target?.type==='replace'){if(!activeSess)return;collectInputs();activeSess.exercises[target.ei].name=name;activeSess.exercises[target.ei].muscle=muscle;renderSessExs();}
+  if(target==='add'){if(!activeSess)return;const nx={name,muscle,notes:'',sets:[newSet(),newSet(),newSet()]};activeSess.exercises.push(activeSess.isTmplEdit||activeSess.editing?nx:addRamp(nx));renderSessExs();}
+  else if(target?.type==='replace'){if(!activeSess)return;collectInputs();const ex=activeSess.exercises[target.ei];ex.name=name;ex.muscle=muscle;if(!activeSess.isTmplEdit&&!activeSess.editing){delete ex.step;delete ex.subFor;ex.sets=ex.sets.filter(s=>!(s.ramp&&!s.done));ex.sets.forEach(s=>{if(!s.done&&(s.type==='cluster'||s.type==='partials'))delete s.type;});if(!workDone(ex))addRamp(ex);}renderSessExs();}
   else if(target?.type==='tmpl'){const tid=target.tid||editTmplId;const t=db.templates?.find(t=>t.id===tid);if(t){t.exercises.push({name,muscle,sets:3});saveDB();renderEditTmplBody();renderDayPanel();}}
 }

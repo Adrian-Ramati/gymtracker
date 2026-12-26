@@ -427,7 +427,7 @@
     return r != null ? { score: r, src: 'dia', subj: null, applied: false } : null;
   };
   // Rendimiento: cambio medio del mejor e1RM de cada ejercicio frente a la última vez que se hizo.
-  const bestE1 = ex => { const v = (ex.sets || []).filter(s => (s.type || 'normal') !== 'warmup').map(s => C.calcE1RM(+s.kg, +s.reps, s.rpe != null && s.rpe !== '' ? +s.rpe : null)).filter(Boolean); return v.length ? Math.max(...v) : null; };
+  const bestE1 = ex => { const v = (ex.sets || []).filter(s => C.isE1Set(s)).map(s => C.calcE1RM(+s.kg, +s.reps, s.rpe != null && s.rpe !== '' ? +s.rpe : null)).filter(Boolean); return v.length ? Math.max(...v) : null; };
   C.sessPerf = (sessions, sess) => {
     const before = (sessions || []).filter(x => x !== sess && x.id !== sess.id && (x.date < sess.date || (x.date === sess.date && (x.id || 0) < (sess.id || 0))))
       .sort((a, b) => b.date.localeCompare(a.date) || (b.id || 0) - (a.id || 0));
@@ -537,6 +537,303 @@
     return changed;
   };
 
+  // ── Series que valen para estimar el e1RM ──
+  // Fuera los calentamientos (rampa) y los clusters: sus repeticiones llevan pausas dentro y lo inflarían.
+  C.isE1Set = s => { const t = s?.type || 'normal'; return t !== 'warmup' && t !== 'cluster'; };
+
+  // ── Rampa de calentamiento ──
+  // 50 / 70 / 85 % del peso de trabajo de hoy. Son series de tipo «warmup»: no cuentan en el volumen, el IHO ni el e1RM.
+  C.WARM_RAMP = [{ p: .5, reps: 8 }, { p: .7, reps: 5 }, { p: .85, reps: 3 }];
+  C.WARM_REST = 60; // descanso tras una serie de calentamiento
+  C.rampKg = (work, p) => { const w = +work; if (!(w > 0)) return null; const st = w >= 20 ? 2.5 : 1; return Math.max(st, Math.round(w * p / st) * st); };
+  C.rampSets = () => C.WARM_RAMP.map(r => ({ kg: null, reps: null, rpe: null, done: false, type: 'warmup', ramp: r.p }));
+
+  // ── Superseries automáticas (solo si el tiempo no llega) ──
+  // Se emparejan ejercicios que no comparten músculo: antagonistas o zonas distintas. Nunca los multiarticulares pesados.
+  const ANTAG = [['Bíceps', 'Tríceps'], ['Pectoral', 'Espalda'], ['Cuádriceps', 'Isquiosurales'], ['Deltoides anterior', 'Espalda'],
+    ['Deltoides posterior', 'Pectoral'], ['Deltoides anterior', 'Deltoides posterior'], ['Aductores', 'Abductores'], ['Abdomen', 'Lumbar']];
+  const isAntag = (a, b) => ANTAG.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const mainMuscles = (profile, e) => C.credits(profile, e).filter(c => c.w >= .5).map(c => c.m);
+  C.sharesMuscle = (profile, a, b) => { const B = new Set(mainMuscles(profile, b)); return mainMuscles(profile, a).some(m => B.has(m)); };
+  // Parejas posibles, de mejor a peor: dos aislamientos → aislamiento + multiarticular → dos multiarticulares antagonistas
+  C.ssPairs = (exs, profile) => {
+    const out = [];
+    for (let i = 0; i < exs.length; i++) for (let j = i + 1; j < exs.length; j++) {
+      const a = exs[i], b = exs[j], ka = C.exKind(a), kb = C.exKind(b);
+      if (ka === 'compound_heavy' || kb === 'compound_heavy' || a.adj?.st === 'pain' || b.adj?.st === 'pain') continue;
+      if (C.sharesMuscle(profile, a, b)) continue;
+      const iso = (ka === 'isolation') + (kb === 'isolation'), ant = isAntag(C.normMuscle(a.muscle), C.normMuscle(b.muscle));
+      if (!iso && !ant) continue;
+      out.push({ i, j, ant, tier: (iso === 2 ? 0 : iso === 1 ? 2 : 4) + (ant ? 0 : 1), gap: j - i, dn: Math.abs((a.sets || []).length - (b.sets || []).length) });
+    }
+    return out.sort((x, y) => x.tier - y.tier || x.dn - y.dn || x.gap - y.gap || y.i - x.i);
+  };
+  C.SET_S = 40; C.SS_SWITCH_S = 15; // segundos por serie y para cambiar de ejercicio dentro de la superserie
+  // Descanso al cerrar la vuelta: cada músculo ya ha descansado mientras trabajaba el otro (serie + cambio)
+  C.ssRest = (rA, rB) => Math.max(60, Math.ceil((Math.max(+rA || 90, +rB || 90) - C.SET_S - C.SS_SWITCH_S) / 15) * 15);
+  // Minutos de una sesión: 5 de transiciones + series y descansos + rampas (e.ramp) + superseries (e.ss)
+  C.estMinutes = (exs, base, mode) => {
+    const L = (exs || []).filter(e => !e.optional), n = e => (e.sets || []).filter(s => (s?.type || 'normal') !== 'warmup').length;
+    let s = 0; const seen = new Set();
+    L.forEach(e => {
+      if (e.ramp) s += C.WARM_RAMP.length * (25 + C.WARM_REST);
+      if (seen.has(e)) return;
+      const r = C.exRest(e, base, mode), p = e.ss ? L.find(x => x !== e && x.ss === e.ss) : null;
+      if (!p) { s += n(e) * (C.SET_S + r); return; }
+      seen.add(p);
+      const rp = C.exRest(p, base, mode), k = Math.min(n(e), n(p));
+      s += k * (2 * C.SET_S + C.SS_SWITCH_S + C.ssRest(r, rp)) + (n(e) - k) * (C.SET_S + r) + (n(p) - k) * (C.SET_S + rp);
+    });
+    return 5 + s / 60;
+  };
+  // Plan para el tiempo disponible. Si no cabe: 1.º superseries (las justas) · 2.º aislamientos opcionales, al final
+  C.planTime = (exs, base, budget, mode, opt = {}) => {
+    let out = exs.map(e => { const o = { ...e, optional: false }; delete o.ss; return o; }), est = C.estMinutes(out, base, mode);
+    const cut = [], full = est, max = budget + 2; // la estimación no es exacta: 2 min de margen antes de juntar o recortar más
+    if (opt.ss && est > max) {
+      let g = 0; const cand = C.ssPairs(out, opt.profile), src = out;
+      for (const c of cand) {
+        if (est <= max) break;
+        const a = src[c.i], b = src[c.j];
+        if (a.ss || b.ss) continue;
+        a.ss = b.ss = String.fromCharCode(65 + g++); est = C.estMinutes(src, base, mode);
+      }
+    }
+    for (let i = out.length - 1; i >= 0 && est > max; i--) if (C.exKind(out[i]) === 'isolation') {
+      const e = out[i];
+      if (e.ss) { const p = out.find(x => x !== e && x.ss === e.ss); if (p) delete p.ss; delete e.ss; }
+      e.optional = true; cut.unshift(e.name); est = C.estMinutes(out, base, mode);
+    }
+    // Las parejas van seguidas. El segundo sube junto al primero salvo que se salte otro ejercicio de su mismo músculo
+    const list = out.filter(e => !e.optional);
+    [...new Set(list.map(e => e.ss).filter(Boolean))].forEach(id => {
+      const i = list.findIndex(e => e.ss === id), j = list.findIndex((e, k) => k > i && e.ss === id);
+      if (j < 0 || j === i + 1) return;
+      const jumps = list.slice(i + 1, j).some(e => C.sharesMuscle(opt.profile, e, list[j]));
+      if (jumps) { const [a] = list.splice(i, 1); list.splice(j - 1, 0, a); } else { const [b] = list.splice(j, 1); list.splice(i + 1, 0, b); }
+    });
+    const pairs = [...new Set(list.map(e => e.ss).filter(Boolean))].map(id => list.filter(e => e.ss === id).map(e => e.name));
+    return { exs: [...list, ...out.filter(e => e.optional)], estMin: Math.round(est), fullMin: Math.round(full), cut, pairs, fits: est <= max };
+  };
+
+  // ── Patrón de movimiento y sustitutos ──
+  const PATTERNS = [
+    ['Pectoral', [[/apertura|cruce|crossover|pec ?deck|contractora|\bfly/, 'apertura'], [/pull ?over/, 'pullover'], [/inclinad|incline|ligera inclinacion/, 'press inclinado'], [/fondo|\bdip|declinad|decline/, 'press declinado / fondos'], [/./, 'press plano']]],
+    ['Espalda', [[/pull ?over|brazos rectos|straight/, 'pullover'], [/jalon|pulldown|dominad|pull ?up|\bchin/, 'tracción vertical'], [/encogimiento|shrug/, 'encogimiento'], [/peso muerto|deadlift|rack pull/, 'bisagra'], [/hiperext|hyperext/, 'extensión lumbar'], [/remo|\brow\b|seal/, 'remo']]],
+    ['Cuádriceps', [[/extension|sissy/, 'extensión de rodilla'], [/zancada|lunge|bulgar|split|step/, 'unilateral de pierna'], [/sentadilla|squat|prensa|leg press|hack|pendul|belt/, 'sentadilla / prensa']]],
+    ['Isquiosurales', [[/curl|nordic/, 'flexión de rodilla'], [/./, 'bisagra de cadera']]],
+    ['Glúteos', [[/thrust|puente|bridge/, 'empuje de cadera'], [/abduc/, 'abducción'], [/patada|kick/, 'patada'], [/peso muerto|rumano|\brdl\b|morning|buenos dias|hiperext|hyperext/, 'bisagra de cadera'], [/./, 'sentadilla / zancada']]],
+    ['Deltoides anterior', [[/elevacion|raise/, 'elevación'], [/./, 'press vertical']]],
+    ['Deltoides lateral', [[/press|militar/, 'press vertical'], [/remo|upright/, 'remo al mentón'], [/./, 'elevación lateral']]],
+    ['Bíceps', [[/martillo|hammer(?! strength)|inverso|reverse/, 'curl neutro / inverso'], [/bayesian|banco inclinado|inclinad|incline/, 'curl en estiramiento'], [/predicador|scott|preacher|arana|spider|concentrad/, 'curl en acortamiento'], [/./, 'curl']]],
+    ['Tríceps', [[/katana|cabeza|overhead|frances|french|copa|skull|rompecraneo/, 'extensión sobre la cabeza'], [/press|cerrado|fondo|\bdip|\bjm\b|kaz/, 'press de tríceps'], [/./, 'extensión hacia abajo']]],
+    ['Gemelo/Sóleo', [[/sentad|seated/, 'gemelo sentado'], [/./, 'gemelo de pie']]],
+  ];
+  C.movePattern = (name, muscle) => { const m = C.normMuscle(muscle), n = fold(name), P = PATTERNS.find(x => x[0] === m); return P?.[1].find(([re]) => re.test(n))?.[1] || m || null; };
+  // Ejercicios que trabajan lo mismo, ordenados. mode 'busy' (máquina ocupada): prima lo que ya conoces y otro material;
+  // mode 'swap' (cambio por estancamiento): prima un estímulo parecido pero que NO tengas ya en tus rutinas.
+  C.substitutes = ({ catalog, ex, profile, sessions, exclude, mode = 'busy', limit = 8 }) => {
+    const k0 = fold(ex.name), m0 = C.normMuscle(ex.muscle), pat0 = C.movePattern(ex.name, ex.muscle), kind0 = C.exKind(ex);
+    const eq0 = ex.equipment || (catalog || []).find(c => fold(c.name) === k0)?.equipment || '';
+    const sec0 = new Set(C.credits(profile, { name: ex.name, muscle: ex.muscle }).slice(1).map(c => c.m)), ban = new Set([...(exclude || [])].map(fold));
+    const hist = {};
+    (sessions || []).forEach(s => (s.exercises || []).forEach(e => {
+      const ws = (e.sets || []).filter(x => C.isWorkSet(x) && C.isE1Set(x)); if (!ws.length) return;
+      const k = fold(e.name), h = hist[k] = hist[k] || { n: 0, date: '', muscle: e.muscle, name: e.name };
+      h.n++; if (s.date > h.date) { const top = ws.reduce((a, b) => (+b.kg || 0) > (+a.kg || 0) ? b : a); h.date = s.date; h.kg = top.kg; h.reps = top.reps; }
+    }));
+    const pool = new Map();
+    (catalog || []).forEach(c => pool.set(fold(c.name), c));
+    Object.entries(hist).forEach(([k, h]) => { if (!pool.has(k)) pool.set(k, { name: h.name, muscle: h.muscle, equipment: '' }); });
+    const out = [];
+    pool.forEach((c, k) => {
+      if (k === k0 || ban.has(k) || C.normMuscle(c.muscle) !== m0) return;
+      const pat = C.movePattern(c.name, c.muscle), why = []; let sc = 0;
+      if (pat === pat0) { sc += 4; why.push('mismo movimiento'); } else why.push(pat);
+      if (C.exKind(c) === kind0) sc += 1.5;
+      const sec = C.credits(profile, { name: c.name, muscle: c.muscle }).slice(1).map(x => x.m), inter = sec.filter(m => sec0.has(m)).length, uni = new Set([...sec, ...sec0]).size;
+      sc += 2 * (uni ? inter / uni : 1);
+      if (c.equipment && eq0 && c.equipment !== eq0) { sc += mode === 'busy' ? 1.5 : .5; why.push(c.equipment); }
+      const h = hist[k];
+      if (h) { sc += mode === 'busy' ? 1 + Math.min(1, h.n / 6) : 0; why.push(`hecho ${h.n} ${h.n === 1 ? 'vez' : 'veces'}`); }
+      out.push({ name: c.name, muscle: c.muscle, equipment: c.equipment || '', pattern: pat, same: pat === pat0, score: sc, why, last: h ? { kg: h.kg, reps: h.reps, date: h.date } : null });
+    });
+    return out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+  };
+
+  // ── Recuperación muscular estimada (0–100 %) ──
+  // Cada sesión deja una carga por músculo (series × crédito × coste según RIR) que se disipa en 24–96 h: más series y
+  // más cerca del fallo → más horas; los músculos pequeños, algo menos; dormir o recuperarte mal lo alarga.
+  // Es una estimación para decidir, no una medida: el check-in de hoy (cansado / agujetas / dolor) manda sobre ella.
+  C.REC_BIG = REST_BIG;
+  const sessTime = s => { const t = Math.max(0, ...(s.exercises || []).flatMap(e => (e.sets || []).map(x => +x.doneAt || 0))); if (t > 1e12) return t; const [y, m, d] = s.date.split('-').map(Number); return new Date(y, m - 1, d, 19).getTime(); };
+  C.muscleRecovery = ({ sessions, profile, biometrics, now }) => {
+    const T = now || Date.now(), today = C.isoDate(new Date(T)), from = C.addDays(today, -5), R = {}, lastDay = {};
+    const ready = C.readinessSeries(biometrics, from, today);
+    (sessions || []).filter(s => s && s.date && s.date <= today).forEach(s => {
+      const t = sessTime(s), L = {};
+      (s.exercises || []).forEach(e => { const cr = C.credits(profile, e); (e.sets || []).forEach(st => { if (!C.isWorkSet(st)) return; const f = C.fatCost(C.setRir(st) ?? 2); cr.forEach(({ m, w }) => { if (w >= .5) L[m] = (L[m] || 0) + w * f; if (w === 1 && !(lastDay[m] > s.date)) lastDay[m] = s.date; }); }); });
+      if (s.date < from || t > T) return;
+      const rv = Object.entries(ready).filter(([d, v]) => v != null && d >= s.date).map(([, v]) => v);
+      const recF = rv.length ? Math.max(.85, Math.min(1.25, 1 + (.7 - mean(rv)) * .6)) : 1;
+      Object.entries(L).forEach(([m, l]) => {
+        const H = Math.max(24, Math.min(96, 20 + 7 * l)) * (REST_BIG.has(m) ? 1 : .85) * recF;
+        (R[m] = R[m] || []).push({ h: (T - t) / 36e5, H, a: Math.min(1, l / 5), load: l, date: s.date });
+      });
+    });
+    const subj = (biometrics || []).find(b => b.date === today)?.subj?.muscles || {}, CAP = { fatigue: 65, doms: 45, pain: 20 };
+    const out = {};
+    new Set([...Object.keys(lastDay), ...Object.keys(R), ...Object.keys(subj)]).forEach(m => {
+      const at = dh => 100 * (1 - Math.min(1, (R[m] || []).reduce((a, x) => a + x.a * Math.max(0, 1 - (x.h + dh) / x.H), 0)));
+      let pct = at(0), left = 0; while (left < 144 && at(left) < 90) left += 3;
+      const st = CAP[subj[m]] ? subj[m] : null;
+      if (st) pct = Math.min(pct, CAP[st]);
+      const days = lastDay[m] ? C.daysBetween(lastDay[m], today) : null;
+      out[m] = { pct: Math.round(pct), hLeft: left, days, subj: st, state: pct >= 85 ? 'ready' : pct >= 60 ? 'almost' : 'tired' };
+    });
+    return out;
+  };
+  C.REC_ST = { ready: { t: 'Recuperado', c: '#34d399' }, almost: { t: 'Casi', c: '#fbbf24' }, tired: { t: 'Recuperándose', c: '#f43f5e' } };
+
+  // ── Historial de rendimiento de un ejercicio ──
+  // Una entrada por día con el rendimiento de sus 2 mejores series. Si ese día no se apuntó el esfuerzo se supone el habitual de ese ejercicio
+  // (suponer «al fallo» fingiría caídas). Con más de 14 reps efectivas no hay e1RM: se usa un índice carga × reps para todo
+  // el historial del ejercicio; sin peso, las repeticiones hasta el fallo.
+  const med = a => { const v = [...a].sort((x, y) => x - y), n = v.length; return n ? (n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2) : null; };
+  C.perfHistory = (sessions, profile, name, end, days = 120) => {
+    const k = fold(name), from = C.addDays(end, -days), raw = [];
+    (sessions || []).forEach(s => {
+      if (!s?.date || s.date < from || s.date > end) return;
+      (s.exercises || []).forEach((e, idx) => {
+        if (fold(e.name) !== k) return;
+        const all = (e.sets || []).filter(C.isWorkSet), sets = all.filter(x => C.isE1Set(x) && +x.reps > 0);
+        if (!sets.length) return;
+        const muscle = C.normMuscle(e.muscle);
+        const prior = (s.exercises || []).slice(0, idx).reduce((a, p) => { const c = C.credits(profile, p).find(x => x.m === muscle); return c && c.w >= .5 ? a + c.w * (p.sets || []).filter(C.isWorkSet).length : a; }, 0);
+        raw.push({ d: s.date, id: s.id, s, e, idx, prior, sets, all, light: C.isDeloadDate(profile, s.date) || e.step === 'deload' });
+      });
+    });
+    raw.sort((a, b) => a.d.localeCompare(b.d) || (a.id || 0) - (b.id || 0));
+    const rirs = raw.flatMap(h => h.sets.map(C.setRir)).filter(v => v != null), usual = Math.min(4, med(rirs) ?? 2);
+    const eff = x => C.setRir(x) ?? usual;
+    const noKg = raw.filter(h => !h.sets.some(x => +x.kg > 0)).length > raw.length / 2;
+    // Media de las 2 mejores series: con una sola, medio punto de RIR mal calculado ya parece progreso o caída
+    const top2 = v => { const t = v.filter(x => x > 0).sort((a, b) => b - a).slice(0, 2); return t.length ? mean(t) : null; };
+    const e1 = h => top2(h.sets.map(x => C.calcE1RM(+x.kg, +x.reps, 10 - eff(x))));
+    const mode = noKg ? 'reps' : raw.filter(h => e1(h) == null).length > raw.length / 3 ? 'idx' : 'e1rm';
+    raw.forEach(h => {
+      h.v = mode === 'reps' ? top2(h.sets.map(x => +x.reps + eff(x))) : mode === 'idx' ? top2(h.sets.map(x => (+x.kg || 0) * (1 + (+x.reps + eff(x)) / 30))) : e1(h);
+      const r = h.sets.map(C.setRir).filter(v => v != null); h.rir = r.length ? mean(r) : null; h.fail = r.length ? r.filter(v => v <= 0).length / r.length : null; h.logged = r.length / h.sets.length;
+      const rs = h.sets.slice(1).map(x => x.restS).filter(v => v != null && isFinite(v)); h.rest = rs.length ? mean(rs) : null;
+      const same = h.sets.filter(x => +x.kg === +h.sets[0].kg); h.drop = same.length >= 3 ? 1 - +same[same.length - 1].reps / +same[0].reps : null;
+      h.reps = med(h.sets.map(x => +x.reps));
+    });
+    const H = []; // un valor por día
+    raw.filter(h => h.v > 0).forEach(h => { const l = H[H.length - 1]; if (l && l.d === h.d) { if (h.v > l.v) H[H.length - 1] = h; } else H.push(h); });
+    return { h: H, mode, usual };
+  };
+
+  // ── ¿Está estancado? ──
+  // Se mira la tendencia de las últimas 8 semanas (≥ 5 sesiones repartidas en ≥ 4 semanas), no una mala tarde: la marca de
+  // un día varía un ±2–3 % por el sueño, el redondeo del peso o el RIR. Estancado = la tendencia sube menos de un 0,5 % al mes
+  // y ninguna de las 2 últimas sesiones es tu mejor marca. Retrocede = baja un 1,5 % al mes o más y las 3 últimas lo confirman.
+  C.STALL = { days: 56, minN: 5, minDays: 28, fresh: 21, flat: .5, down: -1.5 };
+  const slope4w = h => { if (h.length < 3) return 0; const x = h.map(q => C.daysBetween(h[0].d, q.d)), y = h.map(q => q.v), mx = mean(x), my = mean(y), sxx = x.reduce((a, v) => a + (v - mx) ** 2, 0); return sxx && my ? x.reduce((a, v, i) => a + (v - mx) * (y[i] - my), 0) / sxx * 28 / my * 100 : 0; };
+  C.stallCheck = (hist, end) => {
+    const all = (hist || []).filter(x => !x.light), K = C.STALL;
+    if (!all.length) return { st: 'few', n: 0 };
+    const last = all[all.length - 1], h = all.filter(x => C.daysBetween(x.d, last.d) < K.days), n = h.length;
+    if (C.daysBetween(last.d, end) > K.fresh) return { st: 'old', n };
+    if (n < K.minN || C.daysBetween(h[0].d, last.d) < K.minDays) return { st: 'few', n };
+    let bi = 0; h.forEach((x, i) => { if (x.v > h[bi].v) bi = i; });
+    const pct = slope4w(h), r3 = mean(h.slice(-3).map(x => x.v)), p3 = mean(h.slice(-6, -3).map(x => x.v)), days = C.daysBetween(h[bi].d, last.d);
+    const base = { n, pct, best: h[bi].v, bestDate: h[bi].d, since: n - 1 - bi, days, weeks: Math.max(1, Math.round(days / 7)), last: last.v };
+    if (pct >= K.flat || bi >= n - 2) return { st: 'ok', ...base };
+    return { st: pct <= K.down && r3 < p3 ? 'down' : 'flat', ...base };
+  };
+
+  // ── Qué cambiar para salir del estancamiento ──
+  // Primero la causa medida (cansancio, esfuerzo, descanso, volumen, orden), después el rango y las técnicas; el ejercicio, lo último.
+  C.STEP_NEED = { partials: 4, cluster: 4, reps: 4, vol_up: 4 }; // sesiones para juzgar un cambio (por defecto 3)
+  C.STEP_NAMES = { deload: 'Descarga de este ejercicio', load: 'Subir ya el peso', effort_up: 'Más cerca del fallo', effort_down: 'Menos series al fallo', rest: 'Más descanso', order: 'Hacerlo antes en la sesión',
+    vol_down: 'Una serie menos', vol_up: 'Una serie más', reps: 'Cambiar el rango de repeticiones', partials: 'Parciales en estiramiento', cluster: 'Última serie en cluster', swap: 'Cambiar de ejercicio' };
+  C.stallMetrics = ({ hist, check, sessions, profile, biometrics, end, muscle, kind, down, active, hi }) => {
+    const h = (hist || []).filter(x => !x.light), R = h.slice(-3), av = (f, min = 1) => { const v = R.map(f).filter(x => x != null && isFinite(x)); return v.length >= min ? mean(v) : null; };
+    const m = C.normMuscle(muscle), lm = C.landmarks(profile, m), from = C.addDays(end, -27);
+    const ss = (sessions || []).filter(s => s.date >= from && s.date <= end && !C.isDeloadDate(profile, s.date));
+    let vol = 0; ss.forEach(s => (s.exercises || []).forEach(e => { const c = C.credits(profile, e).find(x => x.m === m); if (c) vol += c.w * (e.sets || []).filter(C.isWorkSet).length; }));
+    const first = (sessions || []).reduce((a, s) => s.date && s.date < a ? s.date : a, end), wk = Math.max(1, Math.min(28, C.daysBetween(first > from ? first : from, end) + 1) / 7);
+    const rec = R.map(x => { const t = Math.min(...(x.e.sets || []).map(q => +q.doneAt || Infinity)); const now = isFinite(t) && t > 1e12 ? t - 6e5 : new Date(...x.d.split('-').map((v, i) => i === 1 ? v - 1 : +v), 18).getTime(); return C.muscleRecovery({ sessions: (sessions || []).filter(s => s.id !== x.id && s.date <= x.d), profile, biometrics: [], now })[m]?.pct ?? null; }).filter(v => v != null);
+    // ¿Lleva 3 sesiones con el mismo peso aunque ya tocaba subirlo? (≥ 12 reps efectivas, o el tope del rango con 2 en reserva)
+    const top = R.map(x => Math.max(...x.sets.map(q => +q.kg || 0))), er = R.map(x => Math.min(...x.sets.filter(q => +q.kg === Math.max(...x.sets.map(z => +z.kg || 0))).map(q => C.effReps(+q.reps, q.rpe ?? 8))));
+    const rirAt = x => C.mesoWeekAt(profile, x.d)?.rir;
+    const easy = R.length >= 3 && top[0] > 0 && top.every(k => k === top[0]) && (er.every(v => v >= 12) || (hi && R.every(x => x.reps >= hi && (x.rir ?? 2) >= 2)));
+    return { easy, topKg: top[0], rirPlan: av(rirAt), rd: av(x => C.sessReadiness(x.s, biometrics)?.score), rec: rec.length ? mean(rec) : null, rir: R.reduce((a, x) => a + x.logged, 0) / Math.max(1, R.length) >= .5 ? av(x => x.rir) : null, fail: av(x => x.fail), drop: av(x => x.drop), rest: av(x => x.rest),
+      restLo: C.REST_TARGET[kind][0], prior: av(x => x.prior), pos: av(x => x.idx + 1), vol: vol / wk, lm, reps: av(x => x.reps), sets: av(x => x.all.length), systemic: active >= 4 ? down / active : 0, down, active, st: check.st };
+  };
+  C.stallProposals = (M, { muscle, kind, tried = [], lastOf = false }) => {
+    const f1 = v => C.f1(v).replace('.', ','), P = [], add = (id, p, why, how, extra) => P.push({ id, p, name: C.STEP_NAMES[id], why, how, cause: p >= 70, ...extra }), pc = v => Math.round(v * 100), iso = kind === 'isolation', m = C.normMuscle(muscle);
+    // 1 · Causas medidas
+    const tired = [M.rd != null && M.rd < .5 && `llegas con la readiness en ${pc(M.rd)}`, M.systemic >= .4 && `${M.down} de tus ${M.active} ejercicios también bajan`, M.rec != null && M.rec < 65 && `${m} llega recuperado solo al ${Math.round(M.rec)} %`].filter(Boolean);
+    if (tired.length && (M.st === 'down' || tired.length > 1 || M.systemic >= .4)) add('deload', 95, `Parece cansancio, no falta de estímulo: ${tired.join(' y ')}.`, 'La próxima sesión: mitad de series, un 10 % menos de peso y lejos del fallo (RIR 4). Después vuelves a tu peso.', { systemic: M.systemic >= .4 });
+    if (M.easy && !(M.rir >= 3)) add('load', 93, `Llevas 3 sesiones con ${f1(M.topKg)} kg y ya haces las repeticiones para subir.`, 'Pasa al siguiente peso que tengas, aunque vuelvas a la parte baja del rango de repeticiones.');
+    if (M.rir != null && M.rir >= Math.max(3, (M.rirPlan ?? 0) + 1)) add('effort_up', 92, `Terminas las series con ${f1(M.rir)} repeticiones en reserva de media: el estímulo se queda corto.`, 'Mismo peso, pero acaba cada serie a RIR 1–2.');
+    if (M.rest != null && M.rest < M.restLo) add('rest', 90, `Descansas ${Math.round(M.rest)} s de media y este ejercicio pide al menos ${M.restLo} s.`, 'La app te sube el descanso de este ejercicio.');
+    if (M.lm && M.vol > M.lm.mrv) add('vol_down', 86, `${m} lleva ${f1(M.vol)} series por semana, por encima de tu Vol Máx (${M.lm.mrv}).`, 'Una serie menos de este ejercicio en cada sesión.');
+    else if (M.rec != null && M.rec < 65 && M.sets >= 3) add('vol_down', 79, `Cuando te toca, ${m} aún va al ${Math.round(M.rec)} % de recuperación.`, 'Una serie menos de este ejercicio, para llegar más fresco sin cambiar tus días.');
+    if (M.fail != null && M.fail >= .6 && (M.drop == null || M.drop >= .2)) add('effort_down', 84, `Llevas al fallo el ${pc(M.fail)} % de las series${M.drop != null ? ` y pierdes un ${pc(M.drop)} % de repeticiones de la primera a la última` : ''}.`, 'Deja 1–2 repeticiones en reserva y guarda el fallo para la última serie.');
+    if (!lastOf && (M.prior >= 3 || M.pos >= 4)) add('order', M.prior >= 3 ? 82 : 72, M.prior >= 3 ? `Lo haces cuando ${m} ya lleva ${f1(M.prior)} series encima.` : `Lo haces el ${Math.round(M.pos)}.º de la sesión, ya con cansancio.`, 'Pásalo por delante de los que usan el mismo músculo. El que quede detrás rendirá algo menos.');
+    if (M.lm && M.vol < M.lm.mev) add('vol_up', 78, `${m} recibe ${f1(M.vol)} series por semana, por debajo de tu Vol Mín (${M.lm.mev}).`, 'Una serie más de este ejercicio en cada sesión.');
+    // 2 · Pequeños cambios de estímulo
+    const lo = M.reps == null ? null : iso ? (M.reps >= 12 ? [8, 10] : [12, 15]) : (M.reps >= 8 ? [5, 8] : [8, 12]);
+    if (iso || m === 'Espalda') add('partials', 62, 'Sin una causa clara, toca variar el estímulo sin cambiar de ejercicio.', 'En la última serie, cuando no salga otra repetición completa, haz 4–6 parciales en la mitad estirada del recorrido. Apunta solo las completas.');
+    else add('cluster', 62, 'Sin una causa clara, toca variar el estímulo sin cambiar de ejercicio.', 'Última serie en bloques: mismo peso, 3–4 bloques de 3–4 repeticiones con 20 s entre ellos. Apunta el total; no cuenta para el e1RM.');
+    if (lo) add('reps', 58, `Llevas tiempo alrededor de ${Math.round(M.reps)} repeticiones.`, `Unas semanas a ${lo[0]}–${lo[1]} repeticiones. La app te calcula el peso de partida.`, { range: lo });
+    if (M.lm && M.vol >= M.lm.mev && M.vol < M.lm.mav && (M.rd == null || M.rd >= .55) && !(M.rec < 65)) add('vol_up', 46, `Tienes margen: ${f1(M.vol)} series por semana de ${m} y tu óptimo es ${M.lm.mav}.`, 'Una serie más de este ejercicio en cada sesión.');
+    // 3 · Último recurso
+    const failed = tried.filter(t => !t.ok).length, done = new Set(tried.map(t => t.id));
+    add('swap', failed >= 3 ? 99 : 10, failed >= 3 ? `Ya has probado ${failed} cambios sin resultado.` : 'Si nada de lo anterior funciona.', 'Cámbialo por una variante que trabaje lo mismo. Podrás volver a él más adelante.');
+    return P.filter(x => x.id === 'swap' || !done.has(x.id)).sort((a, b) => b.p - a.p);
+  };
+  // ¿Funciona el cambio? Compara la media de sus últimas 3 sesiones con la de las 3 anteriores a empezarlo (step.base).
+  // run = aún faltan sesiones · ok = +1 % o más · fail = no ha servido · worn = sirvió, pero se ha vuelto a estancar
+  C.stepEval = (hist, step) => {
+    const need = C.STEP_NEED[step.id] || 3, A = (hist || []).filter(x => !x.light && x.d >= step.from && (step.id === 'deload' || x.e?.step === step.id)), n = A.length;
+    const pct = n && step.base ? (mean(A.slice(-3).map(x => x.v)) / step.base - 1) * 100 : null;
+    if (pct != null && ((n >= need && pct >= 1) || (n >= 2 && pct >= 2.5))) return { st: ['flat', 'down'].includes(C.stallCheck(A, A[n - 1].d).st) ? 'worn' : 'ok', n, need, pct };
+    return { st: n >= need ? 'fail' : 'run', n, need, pct };
+  };
+
+  // ── Sueño × rendimiento ──
+  // Rendimiento de una sesión = media de sus ejercicios frente a la mediana de las 5 veces anteriores de cada uno.
+  C.sleepPerf = ({ sessions, profile, biometrics, end, days = 180 }) => {
+    const bio = Object.fromEntries((biometrics || []).map(b => [b.date, b])), MID = [5.5, 6.5, 7.5, 8.5];
+    const names = {}, by = {};
+    (sessions || []).forEach(s => (s.exercises || []).forEach(e => { names[fold(e.name)] = e.name; }));
+    Object.values(names).forEach(nm => {
+      const h = C.perfHistory(sessions, profile, nm, end, days).h.filter(x => !x.light);
+      h.forEach((x, i) => { const p = h.slice(Math.max(0, i - 5), i).map(q => q.v); if (p.length >= 2) (by[x.id] = by[x.id] || []).push((x.v / med(p) - 1) * 100); });
+    });
+    const pts = [];
+    (sessions || []).forEach(s => {
+      const v = by[s.id]; if (!v || v.length < 2) return;
+      const b = bio[s.date], q = s.readiness?.subj || b?.subj, w = b?.sleepMin > 0, h = w ? b.sleepMin / 60 : q?.v === 2 && q.sleepH ? MID[q.sleepH - 1] : null;
+      if (h) pts.push({ d: s.date, name: s.name, h, watch: w, p: mean(v) });
+    });
+    pts.sort((a, b) => a.d.localeCompare(b.d));
+    const n = pts.length, R = { pts, n, need: 10, st: 'few' };
+    if (n < R.need) return R;
+    const mu = mean(pts.map(x => x.p)); pts.forEach(x => { x.p -= mu; });
+    let cut = 7; const split = c => [pts.filter(x => x.h < c), pts.filter(x => x.h >= c)];
+    let [lo, hi] = split(cut);
+    if (lo.length < 4 || hi.length < 4) { cut = Math.round(med(pts.map(x => x.h)) * 4) / 4; [lo, hi] = split(cut); }
+    if (lo.length < 4 || hi.length < 4) { R.st = 'same'; return R; } // duermes siempre casi lo mismo: no hay con qué comparar
+    const vr = a => { const m = mean(a.map(x => x.p)); return a.reduce((s, x) => s + (x.p - m) ** 2, 0) / (a.length - 1); };
+    const mLo = mean(lo.map(x => x.p)), mHi = mean(hi.map(x => x.p)), se = Math.sqrt(vr(lo) / lo.length + vr(hi) / hi.length) || 1e-6, diff = mHi - mLo, t = diff / se;
+    Object.assign(R, { cut, lo: { n: lo.length, p: mLo }, hi: { n: hi.length, p: mHi }, diff, t, st: Math.abs(t) >= 2.1 && Math.abs(diff) >= .5 ? 'clear' : Math.abs(t) >= 1.2 && Math.abs(diff) >= .5 ? 'hint' : 'none' });
+    return R;
+  };
+
   // ── IHO · Índice de Hipertrofia Optimizado (0–100) ──
   // IHO = clip(β·Σ w·C − Φ, 0, 100) con dos puertas de calidad. Referencia: auditoría (claude/Auditoria_Peak_Physique.md)
   // y su implementación Python, que sirve de oráculo en tests/test_iho_oracle.mjs.
@@ -620,7 +917,7 @@
     all.filter(s => s.date >= pStart && s.date <= end && !isDl(s.date)).forEach(s => (s.exercises || []).forEach(e => {
       // e1RM de la sesión: el mismo que muestra Progreso (best_e1rm); si falta, se calcula con el esfuerzo real
       let best = +e.best_e1rm > 0 ? +e.best_e1rm : null;
-      if (best == null) (e.sets || []).forEach(st => { if (!C.isWorkSet(st)) return; const rir = C.setRir(st), v = C.calcE1RM(st.kg, st.reps, rir == null ? null : 10 - rir); if (v && (best == null || v > best)) best = v; });
+      if (best == null) (e.sets || []).forEach(st => { if (!C.isWorkSet(st) || !C.isE1Set(st)) return; const rir = C.setRir(st), v = C.calcE1RM(st.kg, st.reps, rir == null ? null : 10 - rir); if (v && (best == null || v > best)) best = v; });
       if (best) (hist[e.name] = hist[e.name] || []).push({ d: s.date, v: best });
     }));
     let pS = 0, pW = 0, drops = 0, nPerf = 0;
@@ -697,7 +994,7 @@
     if (rv.length && rBar < .55 && !R.risk) rec(74, `Tu recuperación está baja (readiness media ${Math.round(rBar * 100)}/100): duerme más y, en días rojos, quita series en vez de apretar.`);
     if (al.length && aBar < .5) rec(66, 'No estás ajustando la carga a cómo llegas: en días de mala recuperación aplica la recomendación del inicio de sesión.');
     R.exercises.filter(x => x.st !== 'up' && x.n >= 4).sort((a, b) => a.pct - b.pct).slice(0, 2).forEach(x =>
-      rec(x.st === 'down' ? 80 : 55, `<b>${esc(x.name)}</b> ${x.st === 'down' ? 'retrocede' : 'está estancado'} (${x.pct > 0 ? '+' : ''}${x.pct.toFixed(1)}% de e1RM al mes): cambia el rango de reps o la variante.`));
+      rec(x.st === 'down' ? 80 : 55, `<b>${esc(x.name)}</b> ${x.st === 'down' ? 'retrocede' : 'está estancado'} (${x.pct > 0 ? '+' : ''}${x.pct.toFixed(1)}% de e1RM al mes): mira en la app qué cambiar para desbloquearlo (Índice → Estancamientos).`));
     const D = m => (raw[m] || 0) / weeks;
     const push = D('Pectoral') + D('Deltoides anterior'), pull = D('Espalda');
     if (push > 4 && pull < .8 * push) rec(50, `Desequilibrio empuje/tirón: ${f1(pull)} series directas de espalda frente a ${f1(push)} de empuje. Busca un ratio cercano a 1:1.`);

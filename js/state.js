@@ -96,7 +96,7 @@ let editTmplId=null,measureTab='perimetros';
 // rows — they get persisted naturally whenever a session is edited.
 function recalcAllE1RM(){
   (db.sessions||[]).forEach(s=>(s.exercises||[]).forEach(ex=>{
-    const rms=(ex.sets||[]).filter(x=>x.kg&&x.reps).map(x=>calcE1RM(x.kg,x.reps,x.rpe)).filter(Boolean);
+    const rms=(ex.sets||[]).filter(x=>x.kg&&x.reps&&PPCore.isE1Set(x)).map(x=>calcE1RM(x.kg,x.reps,x.rpe)).filter(Boolean);
     ex.best_e1rm=rms.length?Math.max(...rms):null;
   }));
 }
@@ -105,7 +105,7 @@ function recalcAllE1RM(){
 // card render — O(full history) each time. Both now read from a cache built in a
 // single pass, invalidated whenever db.sessions changes (saveDB/loadDB).
 let exCache=null;
-function invalidateExCache(){exCache=null;}
+function invalidateExCache(){exCache=null;if(typeof stallCache!=='undefined')stallCache=null;}
 function buildExCache(){
   const maxM=new Map(), lastM=new Map();
   // Most-recent-first, same ordering semantics as the old getLastEx
@@ -116,7 +116,7 @@ function buildExCache(){
       if(!lastM.has(k))lastM.set(k,ex);
       let m=maxM.get(k)||0;
       if(ex.best_e1rm&&ex.best_e1rm>m)m=ex.best_e1rm;
-      for(const st of (ex.sets||[])){const rm=calcE1RM(st.kg,st.reps,st.rpe);if(rm&&rm>m)m=rm;}
+      for(const st of (ex.sets||[])){if(!PPCore.isE1Set(st))continue;const rm=calcE1RM(st.kg,st.reps,st.rpe);if(rm&&rm>m)m=rm;}
       maxM.set(k,m);
     }
   }

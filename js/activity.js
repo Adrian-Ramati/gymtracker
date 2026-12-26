@@ -435,9 +435,11 @@ const SET_TYPES=[
   {id:'failure',  label:'Al fallo',    color:'#f87171',   bg:'rgba(248,113,113,.15)'},
   {id:'preex',    label:'Pre-agotamiento',      color:'#34d399',   bg:'rgba(52,211,153,.15)'},
   {id:'restpause',label:'Rest-Pause',           color:'#a78bfa',   bg:'rgba(167,139,250,.15)'},
+  {id:'cluster',  label:'Cluster (bloques con 20 s)', color:'#2dd4bf', bg:'rgba(45,212,191,.15)'},
+  {id:'partials', label:'Con parciales al final', color:'#facc15', bg:'rgba(250,204,21,.15)'},
   {id:'superset', label:'Superserie',           color:'#4f8ef7',   bg:'rgba(79,142,247,.15)'},
 ];
-const SET_TYPE_ABBR={normal:'',warmup:'W',dropset:'D',failure:'F',preex:'P',restpause:'R',superset:'S'};
+const SET_TYPE_ABBR={normal:'',warmup:'W',dropset:'D',failure:'F',preex:'P',restpause:'R',superset:'S',cluster:'C',partials:'L'};
 let setTypeTarget=null; // {ei, si}
 
 function openSetType(ei,si){

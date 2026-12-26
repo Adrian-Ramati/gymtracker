@@ -59,8 +59,10 @@ function renderHyperScr(){
   b.innerHTML=`
     <div class="card hi-hero">${hiRing(R.score,128,11,R.risk)}<div style="min-width:0"><div class="hi-big" style="color:${L.c}">${L.t}</div><div class="hi-meta">${fmtDate(R.start)} – ${fmtDate(R.end)} · ${R.sessions} sesiones${R.deloadSessions?` · ${R.deloadSessions} de descarga excluidas`:''}</div>${d==null?'':d===0?'<div class="hi-delta">= igual que los 28 días anteriores</div>':`<div class="hi-delta ${d>0?'up':'dn'}">${d>0?'▲ +':'▼ '}${d} vs 28 días anteriores</div>`}</div></div>
     <div class="card"><div class="card-title">Qué cambiar</div><ol class="hi-recs">${R.recs.slice(0,5).map(r=>`<li>${r.t}</li>`).join('')}</ol></div>
+    ${stallCardHtml()}
     <div class="card"><div class="card-title">Componentes <span>peso en el índice</span></div>${Object.keys(HI_W).map(k=>hiBar(k,R.comp[k],true)).join('')}</div>
     ${hiRecoveryCard(R)}
+    ${sleepCardHtml()}
     <div class="card"><div class="card-title">Por músculo <span>series efectivas/sem · días/sem</span></div>${mRows}</div>
     <div class="card"><div class="card-title">Progresión <span>e1RM al mes · 8 semanas</span></div>${xRows}</div>
     ${HI_METHOD}`;
