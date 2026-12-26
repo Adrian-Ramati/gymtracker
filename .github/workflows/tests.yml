@@ -81,6 +81,9 @@ jobs:
       - name: Temporizador −30s·tiempo·+30s, tiempo grande al bloquear, aviso de 20 s y hoja RIR/RPE
         run: python tests/test_timer_palos.py
 
+      - name: Superseries, rampa, estancamientos, sustitutos, recuperación y sueño
+        run: python tests/test_desbloqueo.py
+
       - name: Informe semanal en modo prueba
         run: |
           npm install --prefix scripts

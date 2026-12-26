@@ -132,7 +132,7 @@ const templates = profileRow?.templates || [];
 PPCore.canonExList(templates);
 // e1RM con la misma tabla que la app (los best_e1rm antiguos se guardaron con Epley)
 sessions.forEach(s => (s.exercises || []).forEach(ex => {
-  const rms = (ex.sets || []).filter(x => x.kg && x.reps).map(x => PPCore.calcE1RM(x.kg, x.reps, x.rpe)).filter(Boolean);
+  const rms = (ex.sets || []).filter(x => x.kg && x.reps && PPCore.isE1Set(x)).map(x => PPCore.calcE1RM(x.kg, x.reps, x.rpe)).filter(Boolean);
   ex.best_e1rm = rms.length ? Math.max(...rms) : null;
 }));
 
@@ -173,7 +173,7 @@ const total4avg = Math.round(workSets(s4) / 4 * 10) / 10;
 function bestPerExercise(list) {
   const out = {};
   list.forEach(s => (s.exercises || []).forEach(ex => {
-    (ex.sets || []).forEach(st => {
+    (ex.sets || []).filter(PPCore.isE1Set).forEach(st => {
       const rm = calcE1RM(st.kg, st.reps, st.rpe);
       if (!rm) return;
       if (!out[ex.name] || rm > out[ex.name].e1rm) out[ex.name] = { e1rm: rm, kg: st.kg, reps: st.reps, rpe: st.rpe, muscle: normMuscle(ex.muscle) };
@@ -187,7 +187,7 @@ const exPrev = bestPerExercise(sPrev);
 // ─── 8. PRs de la semana ──────────────────────────────────────────────────────
 const bestBefore = {};
 sessions.filter(s => s.date < wkThis.start).forEach(s => (s.exercises || []).forEach(ex => {
-  (ex.sets || []).forEach(st => { const rm = calcE1RM(st.kg, st.reps, st.rpe); if (rm && rm > (bestBefore[ex.name] || 0)) bestBefore[ex.name] = rm; });
+  (ex.sets || []).filter(PPCore.isE1Set).forEach(st => { const rm = calcE1RM(st.kg, st.reps, st.rpe); if (rm && rm > (bestBefore[ex.name] || 0)) bestBefore[ex.name] = rm; });
 }));
 const prs = [];
 Object.entries(exThis).forEach(([name, d]) => {
@@ -214,7 +214,7 @@ function recentHistory(name, n = 6) {
     .reverse()
     .map(s => {
       const ex = s.exercises.find(e => e.name === name);
-      const best = (ex.sets || []).reduce((acc, st) => {
+      const best = (ex.sets || []).filter(PPCore.isE1Set).reduce((acc, st) => {
         const rm = calcE1RM(st.kg, st.reps, st.rpe);
         return rm && (!acc || rm > acc.rm) ? { rm, kg: st.kg, reps: st.reps, rpe: st.rpe } : acc;
       }, null);

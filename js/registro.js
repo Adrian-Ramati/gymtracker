@@ -11,7 +11,11 @@ const NUMPAD=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').mat
 // ═══ OBJETIVO DE CADA SERIE ═══
 function setTarget(ex,si){
   const s=ex?.sets?.[si];if(!s)return null;
-  const lv=getLastEx(ex.name)?.sets?.[si];
+  const lv=prevSet(ex,si);
+  if(s.ramp){ // rampa: % del peso de trabajo de hoy (el que ya has escrito o el objetivo)
+    const wi=ex.sets.findIndex(x=>!isWarm(x)),w=ex.sets[wi],kg=PPCore.rampKg(w?.kg??(w?setTarget(ex,wi)?.kg:null),s.ramp);
+    return{kg,reps:PPCore.WARM_RAMP.find(r=>r.p===s.ramp)?.reps??null,src:'ramp'};
+  }
   if((s.type||'normal')==='warmup')return lv&&(lv.kg!=null||lv.reps!=null)?{kg:lv.kg,reps:lv.reps,src:'prev'}:null;
   for(let i=si-1;i>=0;i--){const p=ex.sets[i];if((p.type||'normal')!=='warmup'&&p.done&&(p.kg!=null||p.reps!=null))return{kg:p.kg,reps:p.reps,src:'today'};}
   if(activeSess&&!activeSess.isTmplEdit&&!activeSess.editing){
@@ -20,6 +24,7 @@ function setTarget(ex,si){
       const ws=(getLastEx(ex.name)?.sets||[]).filter(x=>x.kg>0&&(x.type||'normal')!=='warmup');
       if(ws.length){const top=Math.max(...ws.map(x=>x.kg));return{kg:Math.round(top*.9*2)/2,reps:lv?.reps??null,src:'deload'};}
     }else{
+      if(ex.step==='deload'){const h=stepDeloadKg(ex.name);if(h)return{kg:h,reps:lv?.reps??null,src:'deload'};}
       const pr=getProgression(ex.name);
       if(pr&&pr.kg!=null)return{kg:pr.kg,reps:pr.reps,src:'prog'};
     }
@@ -114,7 +119,7 @@ let rirTarget=null;
 function askRir(ei,si){
   rirTarget={ei,si};
   const ex=activeSess?.exercises?.[ei],el=document.getElementById('rir-ask');if(!el||!ex)return;
-  document.getElementById('rir-ask-ex').textContent=`${ex.name} · serie ${si+1}`;
+  document.getElementById('rir-ask-ex').textContent=`${ex.name} · serie ${setNo(ex,si)}`;
   // Misma escala que la columna: RIR (0 = fallo … 4+) o RPE (10 = fallo … ≤6)
   const rir=effMode()==='rir',q=el.querySelector('.rir-q b'),ch=el.querySelector('.rir-chips');
   if(q)q.textContent=rir?'¿Cuántas te quedaban? (RIR)':'¿Qué RPE? (10 = fallo)';
@@ -135,14 +140,91 @@ function chooseRir(r){
   hideRirAsk();
 }
 
-// ═══ PRESUPUESTO DE TIEMPO ═══
-// Minutos estimados: 5 de calentamiento/transiciones + por serie ~40 s de trabajo + el descanso de su tipo
-function estSessMin(exs,rest,mode){return 5+exs.filter(e=>!e.optional).reduce((a,e)=>a+(e.sets||[]).length*(40+PPCore.exRest(e,rest||90,mode)),0)/60;}
-// Si no cabe, los aislamientos (empezando por el final) pasan a opcionales y se mueven al final, en su orden
-function planTimeBudget(exs,rest,budget,mode){
-  const out=exs.map(e=>({...e,optional:false}));let est=estSessMin(out,rest,mode);const cut=[];
-  for(let i=out.length-1;i>=0&&est>budget;i--)if(PPCore.exKind(out[i])==='isolation'){out[i].optional=true;cut.unshift(out[i].name);est=estSessMin(out,rest,mode);}
-  return{exs:[...out.filter(e=>!e.optional),...out.filter(e=>e.optional)],estMin:Math.round(est),cut,fits:est<=budget};
+// ═══ PRESUPUESTO DE TIEMPO, SUPERSERIES Y RAMPA DE CALENTAMIENTO ═══
+// El cálculo vive en js/core.js (planTime): si la rutina no cabe, primero junta en superserie los ejercicios que no
+// comparten músculo (solo los necesarios) y, si aun así no cabe, deja aislamientos como opcionales al final.
+const newSet=()=>({kg:null,reps:null,rpe:null,done:false});
+// Ejercicios de hoy a partir de una lista [{name,muscle,n,warm}] y los ajustes de la hoja «Antes de empezar»
+function buildExs(list,rest,restMode,opt){
+  opt=opt||{};const f=opt.loadFactor||1;
+  let exs=list.map(e=>({name:e.name,muscle:e.muscle,notes:'',sets:Array.from({length:Math.max(1,Math.round(e.n*f))},newSet)}));
+  const madj=opt.muscles?PPCore.muscleAdjust(exs,opt.muscles):[]; // cansancio / agujetas / dolor por músculo
+  if(!mesoNow(opt.day)?.deload)exs.forEach(stepOnStart); // cambio en prueba contra un estancamiento (js/desbloqueo.js)
+  const planned=list.reduce((a,e)=>a+e.n,0)+exs.reduce((a,e)=>a+(e.step==='vol_up'?1:e.step==='vol_down'?-1:0),0);
+  let plan=null;
+  if(opt.timeBudget){
+    plan=PPCore.planTime(exs.map(e=>({...e,ramp:warmOn(e.name)})),rest,opt.timeBudget,restMode,{ss:opt.superset!==false,profile:db.profile});
+    exs=plan.exs;exs.forEach(e=>{delete e.ramp;if(e.ss)e.sets.forEach(x=>{if(!x.type)x.type='superset';});});
+  }
+  // calentamientos marcados a mano en la sesión que se repite (la rampa los pone startSess)
+  exs.forEach(e=>{const w=list.find(x=>x.name===e.name)?.warm;if(w&&!warmOn(e.name))e.sets.unshift(...Array.from({length:w},()=>({...newSet(),type:'warmup'})));});
+  return{exs,madj,plan,planned};
+}
+function applySessOpt(b,opt){
+  activeSess.plannedSets=b.planned;
+  if(opt.timeBudget){activeSess.timeBudget=opt.timeBudget;activeSess.timePlan=b.plan?{estMin:b.plan.estMin,cut:b.plan.cut,pairs:b.plan.pairs}:null;}
+  if(opt.readiness)activeSess.readiness=opt.readiness;
+  if(b.madj.length)activeSess.muscleAdj=b.madj;
+}
+
+// ── Rampa de calentamiento 50 · 70 · 85 % (botón 🔥 de cada ejercicio; se recuerda para ese ejercicio) ──
+const isWarm=s=>(s?.type||'normal')==='warmup';
+function warmOn(name){return !!db.profile?.warmEx?.[normExName(name)];}
+function addRamp(ex){if(warmOn(ex.name)&&!ex.sets.some(s=>s.ramp))ex.sets.unshift(...PPCore.rampSets());return ex;}
+function warmBtnHtml(ex,ei){
+  if(!activeSess||activeSess.editing)return '';
+  const on=warmOn(ex.name);
+  return `<button class="ec-warm${on?' on':''}" onclick="toggleWarm(${ei})" aria-pressed="${on}" title="Series de calentamiento al 50, 70 y 85 % del peso de hoy. No cuentan en el volumen">🔥 ${on?'50·70·85':'Rampa'}</button>`;
+}
+function toggleWarm(ei){
+  const ex=activeSess?.exercises?.[ei];if(!ex)return;
+  collectInputs();
+  const k=normExName(ex.name),on=!warmOn(ex.name);
+  db.profile=db.profile||{};db.profile.warmEx=db.profile.warmEx||{};
+  if(on)db.profile.warmEx[k]=true;else delete db.profile.warmEx[k];
+  let later=false;
+  if(!activeSess.isTmplEdit){
+    if(!on)ex.sets=ex.sets.filter(s=>!(s.ramp&&!s.done));
+    else if(ex.sets.some(s=>s.done&&!isWarm(s)))later=true; // ya has empezado las series de trabajo
+    else addRamp(ex);
+  }
+  saveDB();renderOneEx(ei);
+  toast(!on?'Sin rampa en este ejercicio':later?'Rampa activada: saldrá la próxima vez':'Rampa 50 · 70 · 85 % activada para este ejercicio');
+}
+// Número de la serie sin contar calentamientos (1, 2, 3…)
+function setNo(ex,si){return ex.sets.slice(0,si+1).filter(s=>!isWarm(s)).length;}
+// La misma serie de la última vez: trabajo con trabajo y calentamiento con calentamiento, aunque hoy haya rampa y antes no
+function prevSet(ex,si){
+  const last=getLastEx(ex.name)?.sets;if(!last)return undefined;
+  const w=isWarm(ex.sets[si]),n=ex.sets.slice(0,si).filter(s=>isWarm(s)===w).length;
+  return last.filter(s=>isWarm(s)===w)[n];
+}
+
+// ── Superseries en marcha ──
+// A → (sin descanso) → B → descanso de la vuelta. ex.ss es la letra de la pareja.
+function ssPartner(ei){const ss=activeSess?.exercises?.[ei]?.ss;return ss?activeSess.exercises.findIndex((e,i)=>i!==ei&&e.ss===ss):-1;}
+const workDone=ex=>ex.sets.filter(s=>s.done&&!isWarm(s)).length,workLeft=ex=>ex.sets.filter(s=>!s.done&&!isWarm(s)).length;
+// Tras cerrar una serie de trabajo: {go} = pasa al compañero · {rest} = segundos de descanso
+function ssNext(ei){
+  const ex=activeSess.exercises[ei],pi=ssPartner(ei),p=activeSess.exercises[pi];
+  if(!p||!workLeft(p))return{rest:exRestNow(ex)};
+  if(workDone(p)<workDone(ex))return{go:pi};
+  return{rest:workLeft(ex)?PPCore.ssRest(exRestNow(ex),exRestNow(p)):exRestNow(p)};
+}
+function ssGo(pi){
+  stopRest();
+  const c=document.getElementById('ec_'+pi);
+  if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.classList.add('ss-now');setTimeout(()=>c.classList.remove('ss-now'),2500);}
+  toast('🔗 Sin descanso: ahora '+activeSess.exercises[pi].name);
+}
+function ssBandHtml(ex,ei){
+  const p=activeSess?.exercises?.[ssPartner(ei)];if(!p)return '';
+  return `<div class="ec-ss"><span>🔗 Superserie ${esc(ex.ss)} · alterna con <b>${esc(p.name)}</b></span>${activeSess.editing?'':`<button onclick="ssUndo(${ei})">Separar</button>`}</div>`;
+}
+function ssUndo(ei){
+  const pi=ssPartner(ei);collectInputs();
+  [ei,pi].forEach(i=>{const e=activeSess.exercises[i];if(!e)return;delete e.ss;e.sets.forEach(s=>{if(s.type==='superset'&&!s.done)delete s.type;});});
+  renderSessExs();toast('Superserie separada: vuelve el descanso normal');
 }
 function renderSessPlan(){
   const el=document.getElementById('sess-plan');if(!el)return;
@@ -150,7 +232,7 @@ function renderSessPlan(){
   const parts=[];
   if(activeSess.timeBudget){
     const p=activeSess.timePlan||{};
-    parts.push(`⏱ <b>${activeSess.timeBudget} min</b> · plan ~${p.estMin??'—'} min${p.cut?.length?` · al final, si te da tiempo: ${p.cut.map(esc).join(', ')}`:''}${p.estMin>activeSess.timeBudget?' · <span style="color:var(--amber)">no cabe entero: recorta series</span>':''}`);
+    parts.push(`⏱ <b>${activeSess.timeBudget} min</b> · plan ~${p.estMin??'—'} min${p.pairs?.length?` · 🔗 ${p.pairs.length===1?'1 superserie':p.pairs.length+' superseries'} para que quepa`:''}${p.cut?.length?` · al final, si te da tiempo: ${p.cut.map(esc).join(', ')}`:''}${p.estMin>activeSess.timeBudget?' · <span style="color:var(--amber)">no cabe entero: recorta series</span>':''}`);
   }
   const rd=activeSess.readiness;
   if(rd&&rd.score!=null){const a=PPCore.readinessAdvice(rd.score);parts.push(`🔋 Readiness <b>${Math.round(rd.score*100)}</b> · ${a.t}${rd.applied&&a.f<1?' (aplicado)':''}`);}
@@ -175,8 +257,8 @@ function openPreSess(src){
   const day=sessDay(),bt=(db.biometrics||[]).find(b=>b.date===day);
   const q=bt?.subj?.v===2?bt.subj:{},auto=q.sleepH==null?PPCore.sleepBucket(bt?.sleepMin):null;
   // prev: ejercicios con su número de series, para la vista previa de los ajustes por músculo
-  const prev=from.exercises.map(e=>({name:e.name,muscle:e.muscle,n:Math.max(1,Array.isArray(e.sets)?e.sets.length:(e.sets||3))}));
-  preSess={tid:t?t.id:null,repeat:t?null:from,prev,day,budget:null,apply:true,sleepH:q.sleepH??auto,sleepAuto:auto!=null,energy:q.energy??null,motivation:q.motivation??null,muscles:{...(q.muscles||{})},mlist:preSessMuscles(from.exercises)};
+  const prev=from.exercises.map(e=>({name:e.name,muscle:e.muscle,n:Math.max(1,Array.isArray(e.sets)?e.sets.filter(x=>!isWarm(x)).length:(e.sets||3))}));
+  preSess={tid:t?t.id:null,repeat:t?null:from,prev,day,budget:null,apply:true,superset:true,sleepH:q.sleepH??auto,sleepAuto:auto!=null,energy:q.energy??null,motivation:q.motivation??null,muscles:{...(q.muscles||{})},mlist:preSessMuscles(from.exercises)};
   document.getElementById('presess-title').textContent=from.name||'Entrenamiento';
   renderPreSess();document.getElementById('ov-presess').classList.add('on');
   // Sin el sueño de hoy y con el reloj conectado: se lee Health Connect ya, sin tener que ir a Perfil
@@ -201,6 +283,7 @@ function renderPreSess(){
   if(!preSess)return;
   const chip=(on,txt,js,cls='')=>`<button class="ps-chip${on?' on':''}${cls}" onclick="${js}">${txt}</button>`;
   document.getElementById('presess-time').innerHTML=[45,60,75,90].map(m=>chip(preSess.budget===m,m+' min',`preSessSet('budget',${m})`)).join('')+chip(preSess.budget==null,'Sin límite',`preSessSet('budget',null)`);
+  renderPreSessSs();
   // Sueño: si el reloj ya lo trae no se pregunta (solo se muestra, con opción de corregirlo)
   const bw=(db.biometrics||[]).find(b=>b.date===preSess.day),wMin=bw?.sleepMin>0?bw.sleepMin:null;
   const hcOn=typeof hcPlugin==='function'&&!!hcPlugin()&&!!db.profile?.healthConnect;
@@ -218,7 +301,8 @@ function renderPreSess(){
   // vista previa de los ajustes por músculo
   const sim=PPCore.muscleAdjust(preSess.prev.map(e=>({name:e.name,muscle:e.muscle,sets:Array.from({length:e.n})})),preSess.muscles);
   const madj=sim.length?`<div class="ps-madj">${sim.map(x=>`<div><b>${esc(x.name)}</b> · ${x.st==='doms'&&x.to<x.from?`${x.from} → ${x.to} series, sin fallo`:x.st==='doms'?'sin ir al fallo':x.st==='fatigue'?'1 repetición más en reserva':'cámbialo o sáltalo'} <span>(${esc(x.m)}: ${PPCore.MUSCLE_ST[x.st].t})</span></div>`).join('')}</div>`:'';
-  document.getElementById('presess-ready').innerHTML=(watch?`<div class="ps-watch">${watch}</div>`:'')+madj+(a?`<div class="ps-advice" style="border-color:${a.f===1?'var(--green)':a.f>=.8?'var(--amber)':'var(--red)'}"><b>Readiness ${Math.round(R*100)}</b> · ${a.t}${a.f<1?`<label><input type="checkbox" ${preSess.apply?'checked':''} onchange="preSess.apply=this.checked"> Aplicar</label>`:''}</div>`:'<div class="ps-watch">Responde el check-in para ajustar la carga de hoy.</div>');
+  const rec=preSessRecovery();
+  document.getElementById('presess-ready').innerHTML=rec+(watch?`<div class="ps-watch">${watch}</div>`:'')+madj+(a?`<div class="ps-advice" style="border-color:${a.f===1?'var(--green)':a.f>=.8?'var(--amber)':'var(--red)'}"><b>Readiness ${Math.round(R*100)}</b> · ${a.t}${a.f<1?`<label><input type="checkbox" ${preSess.apply?'checked':''} onchange="preSess.apply=this.checked"> Aplicar</label>`:''}</div>`:'<div class="ps-watch">Responde el check-in para ajustar la carga de hoy.</div>');
 }
 // Sueño del reloj: al abrir la hoja (o al tocar «Sincronizar») se lee Health Connect si aún no está el de hoy,
 // y al llegar se rellena solo (si no lo has marcado tú a mano)
@@ -253,9 +337,24 @@ function preSessGo(skip){
   if(skip){preSessStart(p,{});return;}
   const subj=preSessSubj(p);
   if(subj&&p.day===todayStr())saveCheckin(p.day,subj);
-  preSess=p;const R=preSessReadiness();preSess=null;
-  const a=PPCore.readinessAdvice(R),applied=!!(a&&a.f<1&&p.apply);
-  preSessStart(p,{timeBudget:p.budget,loadFactor:applied?a.f:1,muscles:subj?.muscles||null,readiness:R!=null?{score:Math.round(R*1000)/1000,rec:a.key,applied,subj}:null});
+  preSess=p;const o=preSessOpt();preSess=null;
+  preSessStart(p,o);
+}
+// Ajustes elegidos en la hoja (los mismos para la vista previa y para empezar)
+function preSessOpt(){
+  const p=preSess,subj=preSessSubj(p),R=preSessReadiness(),a=PPCore.readinessAdvice(R),applied=!!(a&&a.f<1&&p.apply);
+  return{timeBudget:p.budget,superset:p.superset,loadFactor:applied?a.f:1,muscles:subj?.muscles||null,readiness:R!=null?{score:Math.round(R*1000)/1000,rec:a.key,applied,subj}:null};
+}
+// Con un tiempo ajustado: qué superseries saldrían y cuánto se ahorra, con opción de no usarlas
+function renderPreSessSs(){
+  const el=document.getElementById('presess-ss');if(!el)return;
+  if(!preSess.budget){el.innerHTML='';return;}
+  const b=(ss)=>(preSess.tid?tmplExs((db.templates||[]).find(t=>t.id===preSess.tid),{...preSessOpt(),superset:ss}):repeatExs(preSess.repeat,{...preSessOpt(),superset:ss})).plan;
+  const P=b(true),Q=b(preSess.superset);
+  const cut=Q.cut.length?`<div class="ps-ssn">Si te da tiempo, al final: ${Q.cut.map(esc).join(', ')}</div>`:'';
+  el.innerHTML=`<div class="ps-ss"><div class="ps-ssh"><span>La rutina son ~${Q.fullMin} min → <b>~${Q.estMin} min</b></span>${P.pairs.length?`<label><input type="checkbox" ${preSess.superset?'checked':''} onchange="preSess.superset=this.checked;renderPreSess()"> Superseries</label>`:''}</div>`
+    +(Q.pairs.length?Q.pairs.map(x=>`<div class="ps-ssp">🔗 ${x.map(esc).join(' <i>+</i> ')}</div>`).join(''):'')+cut
+    +(Q.fits?'':'<div class="ps-ssn" style="color:var(--amber)">Ni así cabe entera: prioriza los primeros ejercicios.</div>')+'</div>';
 }
 function preSessStart(p,opt){p.tid?startFromTmplNow(p.tid,opt):startRepeatNow(p.repeat,opt);}
 // Guarda el check-in del día con la biometría (alimenta la readiness del IHO)

@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="pp-version" content="2026-11-22a">
+<meta name="pp-version" content="2026-12-26a">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#070b14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -69,10 +69,12 @@
         </div>
         <div class="card">
           <div class="card-title">Mapa muscular <span id="heat-sub">series vs. Vol Mín/Óptimo/Máx</span></div>
+          <div class="rm-row" id="map-mode"></div>
           <div class="body-wrap" id="body-wrap"></div>
           <div class="body-lbl"><span>frente</span><span>espalda</span></div>
           <div class="body-tip" id="body-tip">Toca un músculo</div>
           <div class="vol-legend" id="vol-legend"></div>
+          <div id="rec-list" hidden></div>
         </div>
         <div class="card">
           <div class="card-title">Volume Landmarks <span id="vol-week-lbl">vs Vol Mín · Óptimo · Máx</span></div>
@@ -439,6 +441,13 @@
     <div class="ctx-menu" id="ctx-menu"></div>
   </div>
 </div>
+<!-- ESTANCAMIENTO Y SUSTITUTOS -->
+<div class="overlay" id="ov-stall" onclick="closeStall(event)">
+  <div class="modal"><div class="mhandle"></div><div class="mtitle" id="stall-title"></div><div class="mscroll" id="stall-body"></div></div>
+</div>
+<div class="overlay" id="ov-subs" onclick="closeSubs(event)">
+  <div class="modal"><div class="mhandle"></div><div class="mtitle" id="subs-title"></div><div class="mscroll" id="subs-body"></div></div>
+</div>
 <!-- EDIT TEMPLATE -->
 <div class="edit-tmpl-overlay" id="ov-edittmpl" onclick="closeEditTmpl(event)">
   <div class="edit-tmpl-modal">
@@ -681,6 +690,7 @@
     <div class="ps-h">Antes de empezar · <span id="presess-title"></span></div>
     <div class="ps-lbl">⏱ ¿Cuánto tiempo tienes?</div>
     <div class="ps-chips" id="presess-time"></div>
+    <div id="presess-ss"></div>
     <div class="ps-lbl">¿Cómo llegas hoy?</div>
     <div id="presess-q"></div>
     <div id="presess-ready"></div>
@@ -706,6 +716,8 @@
 <script src="js/hyper.js"></script>
 <script src="js/meso.js"></script>
 <script src="js/registro.js"></script>
+<script src="js/desbloqueo.js"></script>
+<script src="js/recuperacion.js"></script>
 <script src="js/health.js"></script>
 <script src="js/main.js"></script>
 </body>
