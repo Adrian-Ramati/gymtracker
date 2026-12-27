@@ -186,7 +186,9 @@
     ['Bíceps', /curl/, ['Antebrazo']],
     ['Cuádriceps', /extension|sissy/, []],
     ['Cuádriceps', /sentadilla barra|barra (alta|baja)|safety bar|sentadilla (con barra|trasera|frontal)|back squat|front squat|barbell squat/, ['Glúteos', 'Aductores', 'Lumbar']],
-    ['Cuádriceps', /sentadilla|squat|prensa|leg press|press de pierna|zancada|lunge|bulgar|split|hack|step|pendul|belt/, ['Glúteos', 'Aductores']],
+    ['Cuádriceps', /sentadilla|squat|prensa|leg press|press de pierna|zancada|lunge|bulgar|split|hack|step|subida al cajon|pendul|belt/, ['Glúteos', 'Aductores']],
+    ['Deltoides posterior', /face ?pull|remo/, ['Trapecio']],
+    ['Antebrazo', /granjero|farmer/, ['Trapecio']],
     ['Isquiosurales', /peso muerto|rumano|\brdl\b|sldl|rigidas|deadlift/, ['Glúteos', 'Lumbar', 'Antebrazo']],
     ['Isquiosurales', /buenos dias|good ?morning|hiperextension|hyperextension|extensiones? (en )?banco inclinado/, ['Glúteos', 'Lumbar']],
     ['Glúteos', /sentadilla|squat|zancada|lunge|bulgar|split|step|prensa/, ['Cuádriceps']],
@@ -302,7 +304,7 @@
   // compound_heavy (multiarticular pesado) · compound (multiarticular) · isolation (aislamiento).
   // Se deduce del nombre; el ejercicio puede traerlo explícito (ex.kind).
   C.KINDS = ['compound_heavy', 'compound', 'isolation'];
-  const ISO_RE = /curl|extension|elevacion|apertura|cruce|crossover|pec ?deck|contractora|\bfly|patada|kickback|pajaro|face ?pull|reverse (fly|cable)|pull ?over|gemelo|calf|soleo|crunch|encogimiento|shrug|aduc|abduc|wrist|muneca|sissy|frances|french|skull|rompecraneo|copa|katana|lateral|y-raise|hang & swing|leg raise|elevaciones de piernas|rueda|ab roll|wood ?chop|pallof|plancha|plank/;
+  const ISO_RE = /giro ruso|russian twist|rotacion en polea|granjero|farmer|curl|extension|elevacion|apertura|cruce|crossover|pec ?deck|contractora|\bfly|patada|kickback|pajaro|face ?pull|reverse (fly|cable)|pull ?over|gemelo|calf|soleo|crunch|encogimiento|shrug|aduc|abduc|wrist|muneca|sissy|frances|french|skull|rompecraneo|copa|katana|lateral|y-raise|hang & swing|leg raise|elevaciones de piernas|rueda|ab roll|wood ?chop|pallof|plancha|plank/;
   const HEAVY_RE = /sentadilla|squat|peso muerto|deadlift|rumano|\brdl\b|press banca|bench press|press militar|overhead press|hack|prensa|leg press|hip ?thrust|dominada|pull ?up|chin ?up|pendlay|remo con barra|rack pull|zancada|lunge|bulgar|good ?morning|buenos dias|belt squat/;
   C.exKind = ex => {
     if (ex && C.KINDS.includes(ex.kind)) return ex.kind;
@@ -571,24 +573,43 @@
   C.SET_S = 40; C.SS_SWITCH_S = 15; // segundos por serie y para cambiar de ejercicio dentro de la superserie
   // Descanso al cerrar la vuelta: cada músculo ya ha descansado mientras trabajaba el otro (serie + cambio)
   C.ssRest = (rA, rB) => Math.max(60, Math.ceil((Math.max(+rA || 90, +rB || 90) - C.SET_S - C.SS_SWITCH_S) / 15) * 15);
-  // Minutos de una sesión: 5 de transiciones + series y descansos + rampas (e.ramp) + superseries (e.ss)
-  C.estMinutes = (exs, base, mode) => {
-    const L = (exs || []).filter(e => !e.optional), n = e => (e.sets || []).filter(s => (s?.type || 'normal') !== 'warmup').length;
-    let s = 0; const seen = new Set();
+  // Minutos de una sesión: 5 fijos + series y descansos + cambio de máquina entre ejercicios + calentamientos + superseries (e.ss).
+  // Los ejercicios a un lado y luego al otro (e.split) son dos series de trabajo. o = {readiness, f}: con mala recuperación el
+  // temporizador alarga los descansos, y f ajusta el total a lo que tardas de verdad (timeFactor).
+  C.EX_SWITCH_S = 90;
+  C.estMinutes = (exs, base, mode, o = {}) => {
+    const isW = s => (s?.type || 'normal') === 'warmup', L = (exs || []).filter(e => !e.optional), n = e => (e.sets || []).filter(s => !isW(s)).length;
+    const work = e => C.SET_S * (e.split ? 2 : 1), rest = e => C.exRest(e, base, mode, o.readiness);
+    let s = 0, blocks = 0; const seen = new Set();
     L.forEach(e => {
-      if (e.ramp) s += C.WARM_RAMP.length * (25 + C.WARM_REST);
+      s += (e.ramp ? C.WARM_RAMP.length : (e.sets || []).filter(isW).length) * (25 + C.WARM_REST);
       if (seen.has(e)) return;
-      const r = C.exRest(e, base, mode), p = e.ss ? L.find(x => x !== e && x.ss === e.ss) : null;
-      if (!p) { s += n(e) * (C.SET_S + r); return; }
+      blocks++;
+      const r = rest(e), p = e.ss ? L.find(x => x !== e && x.ss === e.ss) : null;
+      if (!p) { s += n(e) * (work(e) + r); return; }
       seen.add(p);
-      const rp = C.exRest(p, base, mode), k = Math.min(n(e), n(p));
-      s += k * (2 * C.SET_S + C.SS_SWITCH_S + C.ssRest(r, rp)) + (n(e) - k) * (C.SET_S + r) + (n(p) - k) * (C.SET_S + rp);
+      const rp = rest(p), k = Math.min(n(e), n(p));
+      s += k * (work(e) + work(p) + C.SS_SWITCH_S + C.ssRest(r, rp)) + (n(e) - k) * (work(e) + r) + (n(p) - k) * (work(p) + rp);
     });
-    return 5 + s / 60;
+    return (5 + (s + Math.max(0, blocks - 1) * C.EX_SWITCH_S) / 60) * (o.f || 1);
+  };
+  // Cuánto tardas de verdad frente al cálculo: mediana de tus últimas 12 sesiones con duración (mínimo 4). La mediana ignora
+  // el día que te olvidaste de finalizar. restOf(sesión) → {rest, mode} de su rutina.
+  C.timeFactor = (sessions, restOf) => {
+    const R = (sessions || []).filter(s => s?.durationMin >= 15 && s.durationMin <= 180).sort((a, b) => b.date.localeCompare(a.date)).map(s => {
+      const ex = (s.exercises || []).map(e => ({ ...e, optional: false, sets: (e.sets || []).filter(x => x.done || x.kg || x.reps) })).filter(e => e.sets.length);
+      if (ex.reduce((a, e) => a + e.sets.filter(C.isWorkSet).length, 0) < 6) return null;
+      const q = restOf?.(s) || {};
+      return s.durationMin / C.estMinutes(ex, q.rest || 90, q.mode, { readiness: s.readiness?.score });
+    }).filter(v => v != null).slice(0, 12);
+    if (R.length < 4) return { f: 1, n: R.length };
+    return { f: Math.round(Math.max(.8, Math.min(1.7, med(R))) * 100) / 100, n: R.length };
   };
   // Plan para el tiempo disponible. Si no cabe: 1.º superseries (las justas) · 2.º aislamientos opcionales, al final
   C.planTime = (exs, base, budget, mode, opt = {}) => {
-    let out = exs.map(e => { const o = { ...e, optional: false }; delete o.ss; return o; }), est = C.estMinutes(out, base, mode);
+    let out = exs.map(e => { const o = { ...e, optional: false }; delete o.ss; return o; });
+    const mins = L => C.estMinutes(L, base, mode, opt);
+    let est = mins(out);
     const cut = [], full = est, max = budget + 2; // la estimación no es exacta: 2 min de margen antes de juntar o recortar más
     if (opt.ss && est > max) {
       let g = 0; const cand = C.ssPairs(out, opt.profile), src = out;
@@ -596,13 +617,13 @@
         if (est <= max) break;
         const a = src[c.i], b = src[c.j];
         if (a.ss || b.ss) continue;
-        a.ss = b.ss = String.fromCharCode(65 + g++); est = C.estMinutes(src, base, mode);
+        a.ss = b.ss = String.fromCharCode(65 + g++); est = mins(src);
       }
     }
     for (let i = out.length - 1; i >= 0 && est > max; i--) if (C.exKind(out[i]) === 'isolation') {
       const e = out[i];
       if (e.ss) { const p = out.find(x => x !== e && x.ss === e.ss); if (p) delete p.ss; delete e.ss; }
-      e.optional = true; cut.unshift(e.name); est = C.estMinutes(out, base, mode);
+      e.optional = true; cut.unshift(e.name); est = mins(out);
     }
     // Las parejas van seguidas. El segundo sube junto al primero salvo que se salte otro ejercicio de su mismo músculo
     const list = out.filter(e => !e.optional);
@@ -620,7 +641,7 @@
   const PATTERNS = [
     ['Pectoral', [[/apertura|cruce|crossover|pec ?deck|contractora|\bfly/, 'apertura'], [/pull ?over/, 'pullover'], [/inclinad|incline|ligera inclinacion/, 'press inclinado'], [/fondo|\bdip|declinad|decline/, 'press declinado / fondos'], [/./, 'press plano']]],
     ['Espalda', [[/pull ?over|brazos rectos|straight/, 'pullover'], [/jalon|pulldown|dominad|pull ?up|\bchin/, 'tracción vertical'], [/encogimiento|shrug/, 'encogimiento'], [/peso muerto|deadlift|rack pull/, 'bisagra'], [/hiperext|hyperext/, 'extensión lumbar'], [/remo|\brow\b|seal/, 'remo']]],
-    ['Cuádriceps', [[/extension|sissy/, 'extensión de rodilla'], [/zancada|lunge|bulgar|split|step/, 'unilateral de pierna'], [/sentadilla|squat|prensa|leg press|hack|pendul|belt/, 'sentadilla / prensa']]],
+    ['Cuádriceps', [[/extension|sissy/, 'extensión de rodilla'], [/zancada|lunge|bulgar|split|step|subida al cajon/, 'unilateral de pierna'], [/sentadilla|squat|prensa|leg press|hack|pendul|belt/, 'sentadilla / prensa']]],
     ['Isquiosurales', [[/curl|nordic/, 'flexión de rodilla'], [/./, 'bisagra de cadera']]],
     ['Glúteos', [[/thrust|puente|bridge/, 'empuje de cadera'], [/abduc/, 'abducción'], [/patada|kick/, 'patada'], [/peso muerto|rumano|\brdl\b|morning|buenos dias|hiperext|hyperext/, 'bisagra de cadera'], [/./, 'sentadilla / zancada']]],
     ['Deltoides anterior', [[/elevacion|raise/, 'elevación'], [/./, 'press vertical']]],

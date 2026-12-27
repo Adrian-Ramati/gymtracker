@@ -178,6 +178,26 @@ with sync_playwright() as p:
     ev("()=>navTo('hyper')"); page.wait_for_timeout(200); t = ev("()=>document.getElementById('sleep-card').innerText")
     check('Z4. Tarjeta con gráfica en el Índice', '7 h' in t and '% más' in t and ev("()=>document.querySelectorAll('#sleep-card circle').length") >= 10, t); shot('sueno', '#sleep-card'); shot('indice-estancados', '#stall-card')
 
+    # ── 7 · Tiempo estimado (27-dic): descansos, cambio de máquina, ejercicios a un lado y tu ritmo real ──
+    ev(MOCK); ev(SEED)
+    t = ev("""()=>{const S=(n,x)=>({name:'Remo en Máquina',muscle:'Espalda',sets:Array.from({length:n},()=>({})),...x}),E=(L,o)=>PPCore.estMinutes(L,120,'same',o);
+      return{one:E([S(3)]),two:E([S(3),S(3)]),split:E([S(3,{split:true})]),bad:PPCore.estMinutes([S(3)],120,'auto',{readiness:.3})-PPCore.estMinutes([S(3)],120,'auto'),warm:E([{...S(3),sets:[{type:'warmup'},{},{},{}]}])}}""")
+    check('T1. 3 series con 2 min de descanso = 5 + 3×(40 s + 2 min)', abs(t['one'] - 13) < .01, t)
+    check('T2. Suma el cambio de máquina, el segundo lado, los calentamientos y el descanso extra de un mal día', abs(t['two'] - t['one'] - 9.5) < .01 and abs(t['split'] - t['one'] - 2) < .01 and t['warm'] > t['one'] and abs(t['bad'] - 1.5) < .01, t)
+    f = ev("""()=>{const F=q=>PPCore.timeFactor(db.sessions.map((s,i)=>({...s,durationMin:q(s,i)})),()=>({rest:120,mode:'auto'})),est=s=>PPCore.estMinutes(s.exercises,120,'auto');
+      return{slow:F(s=>Math.round(est(s)*1.25)),out:F((s,i)=>i%6===0?175:Math.round(est(s)*1.25)),few:PPCore.timeFactor(db.sessions.slice(0,3).map(s=>({...s,durationMin:90})),()=>({}))}}""")
+    check('T3. Aprende tu ritmo: si tardas un 25 % más, lo suma; un día sin finalizar no lo estropea', abs(f['slow']['f'] - 1.25) < .03 and abs(f['out']['f'] - 1.25) < .05 and f['few'] == {'f': 1, 'n': 3}, f)
+    ev("()=>{db.sessions.forEach(s=>s.durationMin=95);saveDB();startFromTmpl('up');preSessSet('budget',90)}"); page.wait_for_timeout(150); s95 = ev("()=>document.getElementById('presess-ss').innerText")
+    check('T4. La hoja usa tu ritmo y lo dice', '~95 min' in s95 and 'últimas 12 sesiones' in s95, s95); shot('tiempo'); ev("()=>closePreSess()")
+
+    # ── 8 · Ejercicios nuevos ──
+    sql = open(os.path.join(ROOT, 'sql', '2026-12-27-ejercicios-nuevos.sql'), encoding='utf-8').read()
+    N = re.findall(r"^  \(\d+, \$q\$(.+?)\$q\$, \d+, \$q\$(.+?)\$q\$", sql, re.M); gifs = open(os.path.join(ROOT, 'exgifs.json'), encoding='utf-8').read()
+    g = ev("([N,G])=>{GIF_DB=JSON.parse(G);GIF_AUTO={};return N.map(([n,m])=>[n,getGif(n)?.i===GIF_FIX[normExName(n)]&&!!getGif(n),PPCore.credits({},{name:n,muscle:m}).map(c=>[c.m,c.w])])}", [N, gifs])
+    check('N1. Los 49 tienen su animación', len(g) == 49 and all(x[1] for x in g), [x for x in g if not x[1]])
+    bad = [n for n, _, cr in g for m, w in cr if not re.search(re.escape(f'($q${n}$q$,$q${m}$q$,') + str(w).replace('.', r'\.') + r'\)', sql)]
+    check('N2. El reparto por músculo del SQL es el mismo que usa la app', not bad, bad)
+
     tm = ev("""()=>{const S=db.sessions,o=[];for(let i=0;i<10;i++)S.forEach(s=>o.push({...s,id:s.id+1000*i,date:addDays(s.date,-51*i)}));db.sessions=o;const t=performance.now();stallCache=null;stallAll();const a=performance.now();sleepCardHtml();recNow();return[o.length,Math.round(a-t),Math.round(performance.now()-a)]}""")
     check('Q0. Rápido con un historial largo (180 sesiones)', tm[1] < 250 and tm[2] < 400, tm)
     if VERBOSE: print(tm)

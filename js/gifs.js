@@ -69,11 +69,14 @@ function gifScore(ex,cand){
   sc-=cn.split(/\s+/).length*.15;
   return sc;
 }
+// Animación fija de los ejercicios añadidos el 27-dic-2026 (sql/2026-12-27-ejercicios-nuevos.sql): nombre → id del índice
+const GIF_FIX=Object.fromEntries(Object.entries({"Sentadilla frontal con barra":"0042","Sentadilla goblet":"1760","Sentadilla barra baja":"1435","Prensa 45º unilateral":"1425","Sentadilla frontal en multipower":"1433","Subida al cajón con mancuernas":"0431","Peso muerto convencional":"0032","Peso muerto sumo":"0117","Peso muerto con barra hexagonal":"0811","Zancada inversa con mancuernas":"0381","Sentadilla sumo en multipower":"3142","Curl nórdico":"0496","Leg curl arrodillado en máquina":"0582","Peso muerto rumano con mancuernas":"1459","Remo con barra prono":"0027","Pull over con mancuerna":"0375","Remo alto en máquina":"0581","Dominadas asistidas en máquina":"0017","Remo unilateral en máquina":"1313","Press unilateral con mancuerna":"0343","Press inclinado en máquina":"1299","Press declinado en polea":"1261","Fondos asistidos en máquina":"0009","Face pull":"0233","Press militar de pie con barra":"1456","Press Arnold":"2137","Press de hombro con mancuernas sentado":"0405","Elevación frontal con mancuernas":"0310","Remo a deltoides posterior":"1328","Elevación lateral unilateral con apoyo":"0356","Curl predicador con barra Z":"1627","Curl martillo cruzado":"0298","Curl inverso con barra":"0080","Curl Zottman":"0439","Curl martillo en banco inclinado":"0320","Fondos en máquina":"1451","Extensión de tríceps en máquina":"0607","Patada con mancuerna":"0333","Press cerrado con mancuernas":"0296","Encogimientos en multipower":"0767","Paseo del granjero":"2133","Encogimientos en máquina":"0604","Giro ruso":"0687","Flexión lateral con mancuerna":"0407","Rotación en polea":"0243","Elevación de rodillas asistida":"0011","Crunch declinado con peso":"3670","Gemelo burro en máquina":"1253","Gemelo de pie en polea":"1375"}).map(([n,i])=>[normExName(n),i]));
 function getGif(name){
   if(!GIF_DB)return null;
   const ov=db.profile?.gifMap?.[name];
   if(ov==='none')return null;
   if(ov){const e=GIF_DB.find(x=>x.i===ov);if(e)return e;}
+  const fx=GIF_FIX[normExName(name)];if(fx){const e=GIF_DB.find(x=>x.i===fx);if(e)return e;}
   if(name in GIF_AUTO)return GIF_AUTO[name];
   const ex=ALL_EX.find(e=>e.name===name)||(activeSess?.exercises||[]).find(e=>e.name===name)||{name};
   let best=null,bs=2.9;
