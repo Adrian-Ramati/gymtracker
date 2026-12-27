@@ -105,13 +105,13 @@ with sync_playwright() as p:
     check('P5d. Agujetas: una serie menos solo en ese músculo; cansancio: avisa sin quitar series', st['ex'] == [['Curl bíceps', 6], ['Press banca', 5], ['Sentadilla', 6]] and len(st['adj']) == 2 and 'Agujetas' in st['adj'][0] and 'Cansancio' in st['adj'][1], st)
     check('P5e. El aviso de la sesión y el check-in guardado incluyen los músculos', 'Pectoral' in st['banner'] and 'agujetas' in st['banner'] and st['bio']['subj']['muscles'] == {'Pectoral': 'doms', 'Cuádriceps': 'fatigue'} and 'sleepH' in st['bio']['subj'], st)
     ev("()=>{clearInterval(timerIv);activeSess=null;clearActiveStash();navHome();db.biometrics=[]}")
-    # 45 min sin check-in: el plan completo (~56 min) no cabe → el curl (aislamiento) pasa a opcional y al final (~46 min,
+    # 45 min sin check-in: el plan completo (~56 min) no cabe → el curl (aislamiento) pasa a opcional y al final (~48 min con el cambio de máquina,
     # sigue sin caber del todo con los descansos automáticos de press y sentadilla, y el aviso lo dice)
     ev("()=>startFromTmpl('t3')"); page.wait_for_timeout(300)
     page.click('#presess-time .ps-chip:has-text("45 min")'); page.click('#ov-presess .ps-go'); page.wait_for_timeout(500)
     st = ev("()=>({ex:activeSess.exercises.map(e=>[e.name,e.sets.length,!!e.optional]),tb:activeSess.timeBudget,plan:activeSess.timePlan,rd:activeSess.readiness??null,banner:document.getElementById('sess-plan').innerText})")
     check('P6. Con 45 min el curl pasa a opcional y al final, sin quitar series', [e[0] for e in st['ex']] == ['Press banca', 'Sentadilla', 'Curl bíceps'] and [e[1] for e in st['ex']] == [6, 6, 6] and st['ex'][2][2] and not st['ex'][0][2] and st['rd'] is None, st)
-    check('P7. El aviso dice qué queda al final y cuánto dura el plan', '45 min' in st['banner'] and 'plan ~46 min' in st['banner'] and 'Curl bíceps' in st['banner'] and st['plan']['estMin'] == 46, st['banner'])
+    check('P7. El aviso dice qué queda al final y cuánto dura el plan', '45 min' in st['banner'] and 'plan ~48 min' in st['banner'] and 'Curl bíceps' in st['banner'] and st['plan']['estMin'] == 48, st['banner'])
     check('P8. El ejercicio opcional lleva su etiqueta', ev("()=>!!document.querySelector('#ec_2 .ec-opt')") and not ev("()=>!!document.querySelector('#ec_0 .ec-opt')"))
     ev("()=>{clearInterval(timerIv);activeSess=null;clearActiveStash();navHome()}")
     check('P9. Tipo de serie «Al fallo» (antes «Error»)', ev("()=>SET_TYPES.find(t=>t.id==='failure').label") == 'Al fallo')

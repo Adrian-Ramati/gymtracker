@@ -153,13 +153,15 @@ function buildExs(list,rest,restMode,opt){
   const planned=list.reduce((a,e)=>a+e.n,0)+exs.reduce((a,e)=>a+(e.step==='vol_up'?1:e.step==='vol_down'?-1:0),0);
   let plan=null;
   if(opt.timeBudget){
-    plan=PPCore.planTime(exs.map(e=>({...e,ramp:warmOn(e.name)})),rest,opt.timeBudget,restMode,{ss:opt.superset!==false,profile:db.profile});
-    exs=plan.exs;exs.forEach(e=>{delete e.ramp;if(e.ss)e.sets.forEach(x=>{if(!x.type)x.type='superset';});});
+    plan=PPCore.planTime(exs.map(e=>({...e,ramp:warmOn(e.name),split:!!getLastEx(e.name)?.split&&canSplit(e)})),rest,opt.timeBudget,restMode,{ss:opt.superset!==false,profile:db.profile,readiness:opt.readiness?.score,f:myTime().f});
+    exs=plan.exs;exs.forEach(e=>{delete e.ramp;if(!e.split)delete e.split;if(e.ss)e.sets.forEach(x=>{if(!x.type)x.type='superset';});});
   }
   // calentamientos marcados a mano en la sesión que se repite (la rampa los pone startSess)
   exs.forEach(e=>{const w=list.find(x=>x.name===e.name)?.warm;if(w&&!warmOn(e.name))e.sets.unshift(...Array.from({length:w},()=>({...newSet(),type:'warmup'})));});
   return{exs,madj,plan,planned};
 }
+// Tu ritmo real frente al cálculo, con el descanso de la rutina de cada sesión
+function myTime(){return PPCore.timeFactor(db.sessions,s=>{const t=(db.templates||[]).find(q=>q.name===s.name);return{rest:s.rest||t?.rest,mode:s.restMode||t?.restMode};});}
 function applySessOpt(b,opt){
   activeSess.plannedSets=b.planned;
   if(opt.timeBudget){activeSess.timeBudget=opt.timeBudget;activeSess.timePlan=b.plan?{estMin:b.plan.estMin,cut:b.plan.cut,pairs:b.plan.pairs}:null;}
@@ -350,10 +352,11 @@ function renderPreSessSs(){
   const el=document.getElementById('presess-ss');if(!el)return;
   if(!preSess.budget){el.innerHTML='';return;}
   const b=(ss)=>(preSess.tid?tmplExs((db.templates||[]).find(t=>t.id===preSess.tid),{...preSessOpt(),superset:ss}):repeatExs(preSess.repeat,{...preSessOpt(),superset:ss})).plan;
-  const P=b(true),Q=b(preSess.superset);
+  const P=b(true),Q=b(preSess.superset),T=myTime();
   const cut=Q.cut.length?`<div class="ps-ssn">Si te da tiempo, al final: ${Q.cut.map(esc).join(', ')}</div>`:'';
   el.innerHTML=`<div class="ps-ss"><div class="ps-ssh"><span>La rutina son ~${Q.fullMin} min → <b>~${Q.estMin} min</b></span>${P.pairs.length?`<label><input type="checkbox" ${preSess.superset?'checked':''} onchange="preSess.superset=this.checked;renderPreSess()"> Superseries</label>`:''}</div>`
     +(Q.pairs.length?Q.pairs.map(x=>`<div class="ps-ssp">🔗 ${x.map(esc).join(' <i>+</i> ')}</div>`).join(''):'')+cut
+    +`<div class="ps-ssn">Con descansos y cambios de máquina${T.n>=4?`, ajustado a lo que tardaste en tus últimas ${T.n} sesiones`:''}.</div>`
     +(Q.fits?'':'<div class="ps-ssn" style="color:var(--amber)">Ni así cabe entera: prioriza los primeros ejercicios.</div>')+'</div>';
 }
 function preSessStart(p,opt){p.tid?startFromTmplNow(p.tid,opt):startRepeatNow(p.repeat,opt);}
