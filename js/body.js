@@ -248,9 +248,9 @@ function renderMeasuresHistory(){
   const measures=(db.measures||[]).slice(-8).reverse();
   if(!measures.length){div.innerHTML='<div style="font-size:11px;color:var(--t3);padding-top:8px">Sin registros aún</div>';return;}
   div.innerHTML='<div class="stitle">Historial de medidas</div>'+measures.map(m=>{
-    const periStr=PERI_FIELDS.filter(f=>m[f]).map(f=>`${PERI_LABELS[f]}: ${m[f]}`).join(' · ');
-    const bfStr=m.bf!=null?` · BF: ${m.bf}%`:'';
-    return `<div class="mh-row"><span class="mh-date">${m.date?fmtFull(m.date):m.week}</span><span class="mh-vals">${periStr}${bfStr}</span></div>`;
+    const periStr=PERI_FIELDS.filter(f=>m[f]).map(f=>`${PERI_LABELS[f]}: ${esc(m[f])}`).join(' · ');
+    const bfStr=m.bf!=null?` · BF: ${esc(m.bf)}%`:'';
+    return `<div class="mh-row"><span class="mh-date">${esc(m.date?fmtFull(m.date):m.week)}</span><span class="mh-vals">${periStr}${bfStr}</span></div>`;
   }).join('');
 }
 
@@ -312,8 +312,9 @@ function triggerImportJSON(){document.getElementById('import-json-input').value=
 async function importJSON(event){const file=event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=async(e)=>{
   try{
     const data=JSON.parse(e.target.result);
-    if(!data.db||!data.db.sessions){toast('Archivo no válido');return;}
-    if(!await dlgConfirm(`¿Restaurar backup con ${data.db.sessions.length} sesiones? Se sobreescribirán los datos actuales.`))return;
+    if(!data.db||!Array.isArray(data.db.sessions)){toast('Archivo no válido');return;}
+    const cl=PPCore.cleanBackup(data.db);data.db=cl.db; // un archivo de fuera nunca entra tal cual
+    if(!await dlgConfirm(`¿Restaurar backup con ${data.db.sessions.length} sesiones?${cl.dropped?` Se descartan ${cl.dropped} registros no válidos.`:''} Se sobreescribirán los datos actuales.`))return;
     db=data.db;
     saveDB();
     if(useSupabase&&sbClient&&supabaseUser){

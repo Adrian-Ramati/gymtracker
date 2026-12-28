@@ -7,7 +7,7 @@ function gifThumb(e){return `${GIF_BASE}images/${e.i}-${e.m}.jpg`;}
 async function loadGifIndex(){
   try{const c=localStorage.getItem('exgifs_v1');if(c){GIF_DB=JSON.parse(c);}}catch(e){}
   try{const r=await fetch('exgifs.json');if(r.ok){GIF_DB=await r.json();try{localStorage.setItem('exgifs_v1',JSON.stringify(GIF_DB));}catch(e){}}}catch(e){}
-  if(!GIF_DB){try{const r=await fetch(GIF_BASE+'data/exercises.json');const d=await r.json();GIF_DB=d.map(e=>({i:e.id,n:e.name,t:e.target,e:e.equipment,m:e.media_id}));}catch(e){}}
+  if(!GIF_DB){try{const r=await fetch(GIF_BASE+'data/exercises.json');const d=await r.json();GIF_DB=d.map(e=>({i:e.id,n:e.name,t:e.target,e:e.equipment,m:e.media_id})).filter(e=>/^[\w-]+$/.test(e.i)&&/^[\w-]+$/.test(e.m));}catch(e){}}
   if(GIF_DB){GIF_AUTO={};refreshGifThumbs();setTimeout(prefetchRoutineGifs,3000);}
 }
 // ─── Precarga para usar las animaciones sin conexión ────────────────

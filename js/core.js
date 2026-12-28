@@ -80,6 +80,49 @@
     return CANON[f] || m;
   };
 
+  // ── Datos que llegan de fuera (catálogo compartido y copias de seguridad): se validan antes de usarlos ──
+  const ANGLE = /[<>]/, txt = v => String(v).replace(/</g, '‹').replace(/>/g, '›');
+  // Catálogo: descarta lo que no tenga forma de ejercicio, lleve < o > en sus datos cortos o no sea de un músculo conocido
+  C.cleanCatalog = rows => (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.name === 'string' && r.name.trim()
+      && C.MUSCLES.includes(C.normMuscle(typeof r.muscle === 'string' ? r.muscle : ''))
+      && ![r.name, r.muscle, r.equipment, r.reps].some(v => v != null && (typeof v === 'object' || ANGLE.test(v))))
+    .map(r => ({ ...r, cues: Array.isArray(r.cues) ? r.cues.filter(c => typeof c === 'string') : [] }));
+  // Copia restaurada: < y > pasan a ‹ y › en todos los textos; las comillas solo se conservan en los textos libres
+  const FREE = new Set(['name', 'dayName', 'notes', 'username', 'subFor', 'muscle', 'cut', 'pairs']), BAD_KEY = new Set(['__proto__', 'constructor', 'prototype']);
+  const scrub = (v, key) => {
+    if (typeof v === 'string') return FREE.has(key) ? txt(v) : txt(v).replace(/["'`\\]/g, '');
+    if (Array.isArray(v)) return v.map(x => scrub(x, key));
+    if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach(k => { if (!BAD_KEY.has(k)) o[txt(k)] = scrub(v[k], k); }); return o; }
+    return v;
+  };
+  const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), isDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  const toNum = v => (v == null || v === '' || typeof v === 'object' || !isFinite(+v)) ? null : +v;
+  const numKeys = (o, keys) => { keys.forEach(k => { if (k in o) o[k] = toNum(o[k]); }); return o; };
+  C.cleanBackup = raw => {
+    const db = scrub(raw), out = { db, dropped: 0 };
+    const list = (k, fn) => { if (!(k in db)) return; const L = Array.isArray(db[k]) ? db[k] : []; db[k] = L.filter(x => isObj(x) && fn(x)); out.dropped += L.length - db[k].length; };
+    const exs = L => L.filter(e => isObj(e) && typeof e.name === 'string');
+    list('sessions', s => {
+      s.id = toNum(s.id); if (s.id == null || !isDay(s.date)) return false;
+      numKeys(s, ['durationMin', 'kcalWatch', 'plannedSets', 'timeBudget']);
+      s.exercises = exs(Array.isArray(s.exercises) ? s.exercises : []);
+      s.exercises.forEach(e => { numKeys(e, ['best_e1rm']); e.sets = (Array.isArray(e.sets) ? e.sets : []).filter(isObj);
+        e.sets.forEach(x => { numKeys(x, ['kg', 'reps', 'rpe', 'restS', 'doneAt']); if (isObj(x.hr)) numKeys(x.hr, ['avg', 'max']); else delete x.hr; }); });
+      return true;
+    });
+    list('templates', t => {
+      if (typeof t.name !== 'string' || !Array.isArray(t.exercises)) return false;
+      if (!/^[\w-]+$/.test(t.id)) t.id = 'tmpl_' + C.uuid7();
+      numKeys(t, ['rest']); t.exercises = exs(t.exercises); return true;
+    });
+    list('weights', w => isDay(w.date) && (w.kg = toNum(w.kg)) != null);
+    list('steps', s => isDay(s.date) && (s.steps = toNum(s.steps)) != null);
+    list('measures', m => { numKeys(m, ['bf']); return (m.date == null || isDay(m.date)) && (typeof m.week === 'string' || isDay(m.date)); });
+    list('biometrics', b => isDay(b.date));
+    if ('profile' in db) { if (isObj(db.profile)) numKeys(db.profile, ['height', 'age']); else delete db.profile; }
+    return out;
+  };
+
   // ── e1RM — tabla RTS/Tuchscherer por repeticiones efectivas (reps + RIR) ──
   C.RTS_PCT = { 1: 100, 1.5: 97.8, 2: 95.5, 2.5: 93.9, 3: 92.2, 3.5: 90.7, 4: 89.2, 4.5: 87.8, 5: 86.3, 5.5: 85, 6: 83.7, 6.5: 82.4, 7: 81.1, 7.5: 79.9, 8: 78.6, 8.5: 77.4, 9: 76.2, 9.5: 75.1, 10: 73.9, 10.5: 72.3, 11: 70.7, 11.5: 69.4, 12: 68, 12.5: 66.7, 13: 65.3, 13.5: 64, 14: 62.6 };
   // Sin RPE → esfuerzo máximo (RIR 0). RPE limitado a la banda validada 6–10.
