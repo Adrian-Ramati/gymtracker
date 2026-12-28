@@ -215,13 +215,20 @@ select n.ord, n.name, (select min(e.name) from exercises e
 from nuevos n;
 
 -- El grupo muscular se copia de un ejercicio que ya tienes de ese músculo, para que use exactamente la misma etiqueta
+-- jsonb_populate_record adapta cada valor al tipo real de tu columna (num puede ser texto o número; cues, lista o jsonb)
 insert into exercises (name, muscle, equipment, reps, description, execution, cues, num)
-select n.name, g.muscle, n.equipment, n.reps, n.description, n.execution, n.cues,
-       coalesce((select max(e.num) from exercises e where e.muscle = g.muscle), 0) + row_number() over (partition by g.muscle order by n.ord)
-from nuevos n join estado s using (ord)
-cross join lateral (select coalesce((select e.muscle from exercises e where e.id = n.sib), n.musc) as muscle) g
-where s.ya is null
-order by n.ord;
+select r.name, r.muscle, r.equipment, r.reps, r.description, r.execution, r.cues, r.num
+from (
+  select n.*, g.muscle as musc_ok,
+         coalesce((select max(case when e.num::text ~ '^[0-9]{1,6}$' then e.num::text::int end) from exercises e where e.muscle = g.muscle), 0)
+           + row_number() over (partition by g.muscle order by n.ord) as num_ok
+  from nuevos n join estado s using (ord)
+  cross join lateral (select coalesce((select e.muscle from exercises e where e.id = n.sib), n.musc) as muscle) g
+  where s.ya is null
+) q
+cross join lateral jsonb_populate_record(null::exercises, jsonb_build_object('name', q.name, 'muscle', q.musc_ok, 'equipment', q.equipment,
+  'reps', q.reps, 'description', q.description, 'execution', q.execution, 'cues', to_jsonb(q.cues), 'num', q.num_ok)) r
+order by q.ord;
 
 -- Modelo de datos v2 (solo si ya lo tienes instalado): tipo de ejercicio y reparto por músculo
 do $f$
