@@ -151,6 +151,8 @@ async function loadDBFromSupabase(){
       if(localNewer)setTimeout(saveSettingsRemote,0);
       if(pRes.data.templates&&pRes.data.templates.length) db.templates=pRes.data.templates;
     }
+    // Conexión con el reloj: es de este móvil (no va a la nube). Sin esto se perdía al abrir la app y no se volvía a leer sola
+    ['healthConnect','hcLastSync'].forEach(k=>{if(prevProf?.[k]!=null)db.profile[k]=prevProf[k];});
     // No seed data — new users start clean
     // Cache locally
     localStorage.setItem(lsKey(), JSON.stringify(db));

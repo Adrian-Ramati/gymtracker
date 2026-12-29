@@ -57,10 +57,11 @@ async function hcSync(full,wait){
     const last=db.profile.hcLastSync?Date.parse(db.profile.hcLastSync):0;
     const days=full||!last?30:Math.min(30,Math.max(2,Math.ceil((Date.now()-last)/864e5)+1));
     const start=new Date(Date.now()-days*864e5);start.setHours(0,0,0,0);
-    const q={startDate:start.toISOString(),endDate:new Date().toISOString(),limit:10000};
+    // Health Connect entrega de antiguo a nuevo: con un registro de pasos por minuto, el tope de 10 000 dejaría fuera los últimos días
+    const q=t=>({startDate:start.toISOString(),endDate:new Date().toISOString(),limit:t==='steps'?50000:10000,dataType:t});
     const byType={},diag={};
     for(const t of HC_READ){
-      try{byType[t]=(await H.readSamples({...q,dataType:t}))?.samples||[];diag[t]={n:byType[t].length,src:[...new Set(byType[t].map(x=>x.sourceName||x.sourceId).filter(Boolean))].slice(0,3)};}
+      try{byType[t]=(await H.readSamples(q(t)))?.samples||[];diag[t]={n:byType[t].length,src:[...new Set(byType[t].map(x=>x.sourceName||x.sourceId).filter(Boolean))].slice(0,3)};}
       catch(e){byType[t]=[];diag[t]={n:0,err:String(e?.message||e).slice(0,160)};}
     }
     const daily=PPCore.healthDaily(byType);
@@ -74,6 +75,7 @@ async function hcSync(full,wait){
       // Peso y pasos del reloj alimentan también Cuerpo y Actividad (sin pisar lo que ya registraste a mano)
       if(d.weight!=null&&!db.weights.some(w=>w.date===d.date)){db.weights.push({date:d.date,kg:d.weight});if(typeof saveWeightRemote==='function')saveWeightRemote(d.weight,d.date);}
       if(d.steps!=null&&!db.steps.some(s=>s.date===d.date)){db.steps.push({date:d.date,steps:d.steps});if(typeof saveStepsRemote==='function')saveStepsRemote(d.date,d.steps);}
+      hcStepsUp(b);
       if(typeof saveBiometricRemote==='function')saveBiometricRemote(b);
     }
     db.biometrics.sort((a,b)=>a.date.localeCompare(b.date));db.weights.sort((a,b)=>a.date.localeCompare(b.date));db.steps.sort((a,b)=>a.date.localeCompare(b.date));
@@ -83,18 +85,43 @@ async function hcSync(full,wait){
     for(const s of recent)if(s._hrChanged){delete s._hrChanged;await saveSession(s);}
     db.profile.hcLastSync=new Date().toISOString();saveDB();
     hcDiag={at:Date.now(),types:diag,days:nb,from:PPCore.isoDate(start)};
-    renderHealthCard();renderHomeHealth();
+    renderHealthCard();renderHomeHealth();hcRepaint();
     if(typeof preSess!=='undefined'&&preSess&&typeof preSessFillWatch==='function'){preSessFillWatch();renderPreSess();}
     if(full)toast(nb?`Reloj: ${nb} días importados ✓`:'Health Connect no devolvió datos — mira el diagnóstico en Perfil',5000);
     return {days:nb};
   }catch(e){console.warn('Health Connect sync:',e);return null;}
   finally{hcBusy=false;}
 }
-// Sincroniza al abrir la app y al volver a ella (como mucho cada 30 min)
-function hcAutoSync(){
-  if(!hcPlugin()||!db?.profile?.healthConnect)return;
+// Los pasos de un día crecen hasta medianoche: cada lectura sube el valor guardado, salvo que lo hayas puesto tú a mano
+function hcStepsUp(b){
+  const s=db.steps.find(x=>x.date===b.date);
+  if(!s||b.src?.stepsMan||!(b.steps>s.steps))return;
+  s.steps=b.steps;if(typeof saveStepsRemote==='function')saveStepsRemote(s.date,s.steps);
+}
+// Pasos escritos a mano: el reloj deja de cambiar ese día (al borrar el registro vuelve a mandar el reloj)
+function hcStepsManual(date,on){
+  db.biometrics=db.biometrics||[];
+  let b=db.biometrics.find(x=>x.date===date);
+  if(!on&&!b?.src?.stepsMan)return;
+  if(!b){b={date};db.biometrics.push(b);db.biometrics.sort((x,y)=>x.date.localeCompare(y.date));}
+  b.src={...(b.src||{}),stepsMan:on};saveBiometricRemote(b);
+}
+// Si estás viendo los pasos cuando llega la lectura, se actualizan en pantalla
+function hcRepaint(){
+  try{const c=curScr();if(c==='stats')renderProgExtras();else if(c==='activity'){renderNeatChart();renderGetChart();}}catch(e){console.warn('Pasos en pantalla:',e);}
+}
+// Sincroniza al abrir la app y al volver a ella (como mucho cada 10 min)
+async function hcAutoSync(){
+  const H=hcPlugin();if(!H||!db?.profile)return;
+  // Sin la marca de conexión pero con el permiso ya dado en Android: sigue conectado (si lo desconectaste tú, la marca es false)
+  if(db.profile.healthConnect==null){
+    let ok=false;try{ok=!!(await H.checkAuthorization({read:HC_READ}))?.readAuthorized?.length;}catch(e){}
+    if(!ok||db.profile.healthConnect!=null)return;
+    db.profile.healthConnect=true;
+  }
+  if(!db.profile.healthConnect)return;
   const last=db.profile.hcLastSync?Date.parse(db.profile.hcLastSync):0;
-  if(Date.now()-last>30*60000)hcSync(false);
+  if(Date.now()-last>10*60000)hcSync(false);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)hcAutoSync();});
 

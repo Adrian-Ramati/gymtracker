@@ -11,7 +11,7 @@ async function saveSteps(){
   const idx=db.steps.findIndex(s=>s.date===date);
   if(idx>=0)db.steps[idx].steps=steps;else db.steps.push({date,steps});
   db.steps.sort((a,b)=>a.date.localeCompare(b.date));
-  await saveStepsRemote(date,steps);renderNeatChart();toast('Pasos guardados ✓');
+  hcStepsManual(date,true);await saveStepsRemote(date,steps);renderNeatChart();toast('Pasos guardados ✓');
   document.getElementById('neat-steps').value='';
 }
 
@@ -271,12 +271,12 @@ async function editNeatEntry(date){
   const v=await dlgPrompt(`Editar pasos (${fmtFull(date)}):`,String(entry.steps));
   if(v===null)return;const n=parseInt(v);
   if(isNaN(n)||n<0){toast('Valor no válido');return;}
-  entry.steps=n;await saveStepsRemote(date,n);openNeatEdit();renderNeatChart();toast('Actualizado ✓');
+  entry.steps=n;hcStepsManual(date,true);await saveStepsRemote(date,n);openNeatEdit();renderNeatChart();toast('Actualizado ✓');
 }
 async function deleteNeatEntry(date){
   if(!await dlgConfirm(`¿Eliminar registro del ${fmtFull(date)}?`))return;
   db.steps=(db.steps||[]).filter(s=>s.date!==date);
-  await deleteStepsRemote(date);openNeatEdit();renderNeatChart();toast('Eliminado');
+  hcStepsManual(date,false);await deleteStepsRemote(date);openNeatEdit();renderNeatChart();toast('Eliminado');
 }
 
 function openWeightEdit(){
