@@ -28,18 +28,29 @@ BRIDGE = """(()=>{
     S.steps.push({startDate:at(n,12),value:6000,sourceId:'com.mi.health'},{startDate:at(n,18),value:3000,sourceId:'com.mi.health'},{startDate:at(n,12),value:7000,sourceId:'android'});
     if(n%3===0)S.weight.push({startDate:at(n,8),value:78+n/10});
   }
-  window.HC_CALLS=[];window.LN_CALLS=[];
+  window.HC_STEPS=S.steps;window.HC_CALLS=[];window.LN_CALLS=[];
   window.HR_FOR=(t0)=>{S.heartRate=[-20,-10,0,4].map((s,i)=>({startDate:new Date(t0+s*1000).toISOString(),value:118+i*6}));};
   window.Capacitor={isNativePlatform:()=>true,Plugins:{
     Health:{isAvailable:async()=>({available:true,platform:'android'}),
-      checkAuthorization:async o=>({readAuthorized:window.HC_DENY?o.read.filter(t=>!window.HC_DENY.includes(t)):o.read,readDenied:window.HC_DENY||[]}),
+      checkAuthorization:async o=>window.HC_GRANTED?({readAuthorized:window.HC_DENY?o.read.filter(t=>!window.HC_DENY.includes(t)):o.read,readDenied:window.HC_DENY||[]}):({readAuthorized:[],readDenied:o.read}),
       openHealthConnectSettings:async()=>{window.HC_OPENED=true;},
-      requestAuthorization:async o=>{HC_CALLS.push(['auth',o]);return{readAuthorized:o.read,readDenied:[]};},
-      readSamples:async o=>{HC_CALLS.push(['read',o.dataType]);if(window.HC_EMPTY)return{samples:[]};if(window.HC_DENY&&window.HC_DENY.includes(o.dataType))throw new Error('java.lang.SecurityException: Caller doesn\\'t have android.permission.health.READ_'+o.dataType);const a=Date.parse(o.startDate),b=Date.parse(o.endDate);return{samples:(S[o.dataType]||[]).filter(x=>{const t=Date.parse(x.startDate);return t>=a&&t<=b;})};}},
+      requestAuthorization:async o=>{HC_CALLS.push(['auth',o]);window.HC_GRANTED=true;return{readAuthorized:o.read,readDenied:[]};},
+      readSamples:async o=>{HC_CALLS.push(['read',o.dataType,o.limit]);if(window.HC_EMPTY)return{samples:[]};if(window.HC_DENY&&window.HC_DENY.includes(o.dataType))throw new Error('java.lang.SecurityException: Caller doesn\\'t have android.permission.health.READ_'+o.dataType);const a=Date.parse(o.startDate),b=Date.parse(o.endDate);return{samples:(S[o.dataType]||[]).filter(x=>{const t=Date.parse(x.startDate);return t>=a&&t<=b;})};}},
     LocalNotifications:{checkPermissions:async()=>({display:'granted'}),requestPermissions:async()=>({display:'granted'}),
       createChannel:async o=>{LN_CALLS.push(['channel',o]);},
       schedule:async o=>{LN_CALLS.push(['schedule',o]);return{}},cancel:async o=>{LN_CALLS.push(['cancel',o]);}}}};
 })()"""
+
+# Nube simulada con memoria: guarda pasos y biometría y los devuelve al volver a abrir la app
+SB = """()=>{
+  window.CLOUD={steps:{},bio:{}};
+  const rows=t=>t==='steps'?Object.entries(CLOUD.steps).map(([date,steps])=>({date,steps})):t==='biometric_daily'?Object.values(CLOUD.bio):t==='profiles'?{id:'u1',height:180,sex:'male',age:30,username:'a',templates:[],settings:{}}:[];
+  const q=(t,op,p)=>{const f={};const r={select(){return r},eq(k,v){f[k]=v;return r},gte(){return r},order(){return r},single(){return r},in(){return r},
+    then(ok,ko){if(op==='upsert'&&t==='steps')CLOUD.steps[p.date]=p.steps;if(op==='upsert'&&t==='biometric_daily')CLOUD.bio[p.day]=JSON.parse(JSON.stringify(p));if(op==='delete'&&t==='steps')delete CLOUD.steps[f.date];
+      return Promise.resolve({data:op==='select'?rows(t):null,error:null}).then(ok,ko);}};return r;};
+  sbClient={from:t=>({select:()=>q(t,'select'),insert:p=>q(t,'insert',p),upsert:p=>q(t,'upsert',p),delete:()=>q(t,'delete'),update:p=>q(t,'update',p)})};
+  supabaseUser={id:'u1',email:'a@x.es'};useSupabase=true;
+}"""
 
 def open_app(p, bridge):
     ctx = p.chromium.launch().new_context(viewport={'width': 390, 'height': 844})
@@ -108,9 +119,9 @@ with sync_playwright() as p:
     ev("()=>{LN_CALLS.length=0;stopRest()}"); page.wait_for_timeout(100)
     check('H12. Parar el descanso cancela la notificación', ev("()=>LN_CALLS.some(c=>c[0]==='cancel')"))
     n0 = ev("()=>HC_CALLS.length"); ev("()=>hcAutoSync()"); page.wait_for_timeout(300)
-    check('H13. Al volver a la app no repite la lectura si se hizo hace menos de 30 min', ev("()=>HC_CALLS.length") == n0)
-    ev("()=>{db.profile.hcLastSync=new Date(Date.now()-31*60000).toISOString();hcAutoSync()}"); page.wait_for_timeout(500)
-    check('H14. …y la repite pasados 30 min', ev("()=>HC_CALLS.length") > n0)
+    check('H13. Al volver a la app no repite la lectura si se acaba de hacer', ev("()=>HC_CALLS.length") == n0)
+    ev("()=>{db.profile.hcLastSync=new Date(Date.now()-11*60000).toISOString();hcAutoSync()}"); page.wait_for_timeout(500)
+    check('H14. …y la repite pasados 10 min', ev("()=>HC_CALLS.length") > n0)
     # diagnóstico: Health Connect vacío y permisos denegados
     ev("()=>{window.HC_EMPTY=true;db.biometrics=[];db.profile.hcLastSync=null}")
     ev("()=>{clearInterval(timerIv);activeSess=null;clearActiveStash();navHome()}")
@@ -135,6 +146,47 @@ with sync_playwright() as p:
     check('H20. Sin conectar, el botón de Inicio ofrece conectarlo', 'Conectar el reloj' in ev("()=>document.getElementById('home-health').innerText"))
     ev("()=>{db.profile.healthConnect=true}")
     check('Z1. Sin errores de JavaScript (app)', not errors, errors[:3])
+    ctx.close()
+
+    # ── Pasos automáticos: con cuenta (la base se recarga de la nube al abrir) ──
+    ctx, page, errors = open_app(p, True)
+    ev = page.evaluate
+    ev(SB)
+    OPEN = "async()=>{await loadDBFromSupabase();showAppScreens();await new Promise(r=>setTimeout(r,700));}"   # lo que hace la app al abrir
+    AGO = "db.profile.hcLastSync=new Date(Date.now()-11*60000).toISOString();"
+    VUELVE = "()=>{" + AGO + "document.dispatchEvent(new Event('visibilitychange'))}"   # volver a la app pasado un rato
+    TODAY = "()=>db.steps.find(s=>s.date===todayStr())?.steps"
+    ev(OPEN)
+    check('P1. Sin permiso dado en Android no se lee nada y sigue ofreciendo conectar', not ev("()=>HC_CALLS.some(c=>c[0]==='read')") and not ev("()=>db.profile.healthConnect"))
+    ev("()=>{window.HC_GRANTED=true}"); ev(OPEN)
+    check('P2. Con el permiso ya dado se conecta y lee al abrir, sin tocar nada', ev("()=>db.profile.healthConnect===true") and ev(TODAY) == 9000, ev(TODAY))
+    ev("()=>{HC_STEPS.push({startDate:new Date(Date.now()-1000).toISOString(),value:1500,sourceId:'com.mi.health'});db.profile.hcLastSync=new Date(Date.now()-11*60000).toISOString();localStorage.setItem(lsKey(),JSON.stringify(db));HC_CALLS.length=0;}")
+    ev(OPEN)
+    check('P3. La conexión sobrevive a cerrar y abrir la app con tu cuenta', ev("()=>db.profile.healthConnect===true&&!!db.profile.hcLastSync"))
+    check('P4. Los pasos de hoy suben con cada lectura (no se quedan en la primera del día)', ev(TODAY) == 10500, ev(TODAY))
+    check('P5. …y suben también a la nube', ev("()=>CLOUD.steps[todayStr()]") == 10500, ev("()=>CLOUD.steps"))
+    ev("()=>{const y=addDays(todayStr(),-1);db.steps.find(s=>s.date===y).steps=1200;}"); ev(VUELVE); page.wait_for_timeout(700)
+    check('P6. Un día que se quedó a medias se completa', ev("()=>db.steps.find(s=>s.date===addDays(todayStr(),-1)).steps") == 9000)
+    # en pantalla sin salir
+    ev("()=>tabGo('stats')"); page.wait_for_timeout(400)
+    ev("()=>{HC_STEPS.push({startDate:new Date(Date.now()-900).toISOString(),value:734,sourceId:'com.mi.health'})}"); ev(VUELVE); page.wait_for_timeout(700)
+    check('P7. «Pasos hoy» cambia en Progreso sin salir de la pantalla', '11.234' in ev("()=>document.getElementById('px-act').innerText"), ev("()=>document.getElementById('px-act').innerText"))
+    ev("()=>navTo('activity')"); page.wait_for_timeout(400)
+    ev("()=>{HC_STEPS.push({startDate:new Date(Date.now()-800).toISOString(),value:100,sourceId:'com.mi.health'})}"); ev(VUELVE); page.wait_for_timeout(700)
+    check('P8. La gráfica de Actividad también', ev("()=>neatChart.data.datasets[0].data[6]") == 11334, ev("()=>neatChart.data.datasets[0].data"))
+    # a mano manda
+    ev("async()=>{document.getElementById('neat-steps').value='5000';document.getElementById('neat-date').value=todayStr();await saveSteps()}")
+    ev(VUELVE); page.wait_for_timeout(700)
+    check('P9. Lo escrito a mano no lo pisa el reloj', ev(TODAY) == 5000, ev(TODAY))
+    ev("()=>{localStorage.removeItem(lsKey())}"); ev(OPEN)
+    check('P10. …ni al reinstalar (la marca viaja en la nube)', ev(TODAY) == 5000, ev(TODAY))
+    ev("()=>{window._dc=dlgConfirm;dlgConfirm=async()=>true}"); ev("()=>deleteNeatEntry(todayStr())"); ev("()=>{dlgConfirm=window._dc;closeNeatEdit()}")
+    ev(VUELVE); page.wait_for_timeout(700)
+    check('P11. Al borrar el registro a mano vuelve a mandar el reloj', ev(TODAY) == 11334, ev(TODAY))
+    check('P12. Los pasos se piden con tope alto (30 días a registro por minuto)', ev("()=>HC_CALLS.filter(c=>c[1]==='steps').every(c=>c[2]>=43200)"))
+    ev("()=>{hcDisconnect();localStorage.setItem(lsKey(),JSON.stringify(db));HC_CALLS.length=0}"); ev(OPEN)
+    check('P13. Si lo desconectas tú, no se vuelve a conectar solo', ev("()=>db.profile.healthConnect===false") and ev("()=>HC_CALLS.length") == 0)
+    check('Z2. Sin errores de JavaScript (pasos)', not errors, errors[:3])
     ctx.close()
 
 print(f"\n{sum(res)}/{len(res)} OK"); sys.exit(0 if all(res) else 1)

@@ -4,7 +4,7 @@
 // · Animaciones de ejercicios (GitHub): primero caché; se guardan al verlas o al precargarlas.
 // · Librerías (Chart.js, Supabase, xlsx): en js/vendor, con la app. Fuentes: caché y se refrescan en segundo plano.
 // · Supabase y el resto de APIs: siempre por red (no se guardan).
-const VERSION = 'pp-2026-12-29a';
+const VERSION = 'pp-2026-12-29b';
 const APP_CACHE = 'app-' + VERSION;
 const GIF_CACHE = 'pp-gifs-v1';   // mismo nombre en js/gifs.js (precarga)
 const CDN_CACHE = 'pp-cdn-v2';
