@@ -84,6 +84,9 @@ jobs:
       - name: Superseries, rampa, estancamientos, sustitutos, recuperación y sueño
         run: python tests/test_desbloqueo.py
 
+      - name: Seguridad (datos con código en el catálogo y en copias restauradas, librerías y conexiones)
+        run: python tests/test_seguridad.py
+
       - name: Informe semanal en modo prueba
         run: |
           npm install --prefix scripts

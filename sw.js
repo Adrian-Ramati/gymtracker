@@ -2,20 +2,21 @@
 // · App (mismo origen): primero red y, si no hay conexión, la copia guardada. Así cada versión nueva
 //   llega en cuanto la subes y la app sigue abriendo sin conexión.
 // · Animaciones de ejercicios (GitHub): primero caché; se guardan al verlas o al precargarlas.
-// · Librerías (Chart.js, Supabase, fuentes): caché y se refrescan en segundo plano.
+// · Librerías (Chart.js, Supabase, xlsx): en js/vendor, con la app. Fuentes: caché y se refrescan en segundo plano.
 // · Supabase y el resto de APIs: siempre por red (no se guardan).
-const VERSION = 'pp-2026-12-27a';
+const VERSION = 'pp-2026-12-29a';
 const APP_CACHE = 'app-' + VERSION;
 const GIF_CACHE = 'pp-gifs-v1';   // mismo nombre en js/gifs.js (precarga)
-const CDN_CACHE = 'pp-cdn-v1';
+const CDN_CACHE = 'pp-cdn-v2';
 const MAX_GIFS = 600;
 const ASSETS = [
   './', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './exgifs.json', './css/app.css',
   './js/core.js', './js/state.js', './js/data.js', './js/train.js', './js/library.js', './js/body.js',
   './js/activity.js', './js/timers.js', './js/calendar.js', './js/figure.js', './js/gifs.js', './js/nav.js',
   './js/exview.js', './js/hyper.js', './js/meso.js', './js/registro.js', './js/desbloqueo.js', './js/recuperacion.js', './js/health.js', './js/main.js',
+  './js/vendor/chart-4.4.1.js', './js/vendor/supabase-2.121.0.js', './js/vendor/xlsx-0.18.5.js',
 ];
-const CDN_HOSTS = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const isGif = u => u.hostname === 'raw.githubusercontent.com' && u.pathname.startsWith('/hasaneyldrm/exercises-dataset/');
 
 self.addEventListener('install', e => {

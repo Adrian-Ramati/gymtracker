@@ -36,7 +36,7 @@ try:
         page.reload(); page.wait_for_timeout(1500)
         check('O1. El service worker se instala y controla la app', ev("()=>!!navigator.serviceWorker.controller"))
         keys = ev("async()=>caches.keys()")
-        check('O2. Cachés: app versionada + GIF + librerías', f'app-{VERSION}' in keys and 'pp-cdn-v1' in keys, keys)
+        check('O2. Cachés: app versionada + GIF + librerías', f'app-{VERSION}' in keys and 'pp-cdn-v2' in keys, keys)
         n_app = ev(f"async()=>(await (await caches.open('app-{VERSION}')).keys()).length")
         n_assets = open(os.path.join(ROOT, 'sw.js'), encoding='utf-8').read().split('const ASSETS = [')[1].split('];')[0].count("'./")
         check('O3. La app entera queda guardada (index, css, js, iconos, índice de GIF)', n_app == n_assets and n_assets >= 20, (n_app, n_assets))

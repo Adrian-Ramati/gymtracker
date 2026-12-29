@@ -317,13 +317,13 @@ function openMeasuresEdit(){
   const list=document.getElementById('measures-edit-list');
   if(!measures.length){list.innerHTML='<div class="empty">Sin registros</div>';document.getElementById('ov-measures-edit').classList.add('on');return;}
   list.innerHTML=measures.map((m,i)=>{
-    const periStr=PERI_FIELDS.filter(f=>m[f]).map(f=>`${PERI_LABELS[f]}: ${m[f]}`).join(' · ');
-    const bfStr=m.bf!=null?` · BF: ${m.bf}%`:'';
-    const displayDate=m.date?fmtFull(m.date):m.week;
+    const periStr=PERI_FIELDS.filter(f=>m[f]).map(f=>`${PERI_LABELS[f]}: ${esc(m[f])}`).join(' · ');
+    const bfStr=m.bf!=null?` · BF: ${esc(m.bf)}%`:'';
+    const displayDate=esc(m.date?fmtFull(m.date):m.week);
     return `<div style="padding:10px 0;border-bottom:1px solid var(--b1)">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
         <span style="flex:1;font-size:12px;font-weight:500;font-family:var(--mono)">${displayDate}</span>
-        <button onclick="deleteMeasureEntry('${m.week}')" style="background:none;border:none;color:var(--red);font-size:11px;cursor:pointer;font-family:var(--font)">Eliminar</button>
+        <button data-w="${esc(m.week)}" onclick="deleteMeasureEntry(this.dataset.w)" style="background:none;border:none;color:var(--red);font-size:11px;cursor:pointer;font-family:var(--font)">Eliminar</button>
       </div>
       <div style="font-size:11px;color:var(--t2);font-family:var(--mono)">${periStr}${bfStr}</div>
     </div>`;

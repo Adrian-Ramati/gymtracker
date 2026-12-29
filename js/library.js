@@ -24,7 +24,7 @@ function toggleBib(force){
 function renderBibliotecaInit(){
   const mf=document.getElementById('bib-muscle-filters');
   if(mf&&!mf.innerHTML){
-    mf.innerHTML=`<div class="mf on" onclick="setBibFilter('all')">Todos</div>`+MUSCLES.map(m=>`<div class="mf" onclick="setBibFilter('${m}')">${m}</div>`).join('');
+    mf.innerHTML=`<div class="mf on" onclick="setBibFilter('all')">Todos</div>`+MUSCLES.map(m=>`<div class="mf" data-m="${esc(m)}" onclick="setBibFilter(this.dataset.m)">${esc(m)}</div>`).join('');
   }
   const ef=document.getElementById('bib-eq-filters');
   if(ef&&!ef.innerHTML){
@@ -66,7 +66,7 @@ function renderBiblioteca(){
           ${eqIcon?`<span style="font-size:11px">${eqIcon}</span>`:''}
         </div>
         <div id="bibcard-${i}" style="display:none;padding:10px 12px;border-top:1px solid var(--b1);background:var(--bg)">
-          ${(()=>{const g=getGif(e.name);return g?`<img class="gif-hero" src="${gifUrl(g)}" loading="lazy" alt="" data-gifn="${esc(e.name)}" onclick="openGif(this.dataset.gifn)"><div class="gif-attr">${esc(g.n)} · © <a href="https://gymvisual.com/" target="_blank" rel="noopener">Gym visual</a> · <a href="#" onclick="openGifPick('${esc(e.name).replace(/'/g,"\\'")}');return false">cambiar</a></div>`:`<div class="gif-attr"><a href="#" onclick="openGifPick('${esc(e.name).replace(/'/g,"\\'")}');return false">＋ Asignar animación</a></div>`;})()}
+          ${(()=>{const g=getGif(e.name);return g?`<img class="gif-hero" src="${gifUrl(g)}" loading="lazy" alt="" data-gifn="${esc(e.name)}" onclick="openGif(this.dataset.gifn)"><div class="gif-attr">${esc(g.n)} · © <a href="https://gymvisual.com/" target="_blank" rel="noopener">Gym visual</a> · <a href="#" data-n="${esc(e.name)}" onclick="openGifPick(this.dataset.n);return false">cambiar</a></div>`:`<div class="gif-attr"><a href="#" data-n="${esc(e.name)}" onclick="openGifPick(this.dataset.n);return false">＋ Asignar animación</a></div>`;})()}
           ${(()=>{const sm=PPCore.secondaryFor(db.profile,e.name,e.muscle),cu=Array.isArray(db.profile?.secMap?.[normExName(e.name)]);return `<div style="font-size:11px;color:var(--t3);font-family:var(--mono);margin-bottom:6px;text-transform:uppercase;letter-spacing:.6px">Músculos secundarios · ½ serie (¼ si solo sujetan)</div><div class="exv-sec2">${sm.length?sm.map(m=>`<span class="exv-mchip on">${esc(m)}${PPCore.secWeight(e.name,m)<.5?' ¼':''}</span>`).join(''):'<span class="exv-auto">Ninguno</span>'}</div><div class="exv-auto" style="margin-bottom:10px">${cu?'Personalizados':sm.length?'Asignados automáticamente':'Sin regla automática para este nombre'} · se cambian con «Editar»</div>`;})()}
           ${e.reps?`<div style="font-size:11px;color:var(--amber);font-family:var(--mono);margin-bottom:8px">⭐ ${esc(e.reps)}</div>`:''}
           ${e.description?`<div style="font-size:11px;color:var(--t3);font-family:var(--mono);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px">Descripción</div><div style="font-size:12px;color:var(--t2);margin-bottom:10px;line-height:1.5">${esc(e.description)}</div>`:''}
