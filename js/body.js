@@ -307,7 +307,26 @@ async function syncAllToSupabase(){
 }
 
 // ═══ BACKUP / RESTORE ═══
-function exportJSON(){const data={profile,db,exported:new Date().toISOString()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`GymTracker_${profile}_backup_${todayStr()}.json`;a.click();URL.revokeObjectURL(url);toast('Backup descargado ✓');}
+// Guarda un archivo. En el navegador, descarga normal. En la app Android la descarga del navegador no existe
+// (el WebView la ignora sin avisar): lo escribe en Descargas el plugin nativo FileSavePlugin.
+async function saveFile(name,blob){
+  if(!isNativeApp()){
+    const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    toast('Historial descargado ✓');return true;
+  }
+  const F=window.Capacitor.Plugins?.FileSave;
+  if(!F){
+    if(await dlgConfirm('Para guardar archivos hay que actualizar la app de Android. ¿Descargar la versión nueva? Se instala encima y no pierdes nada.'))location.href=APK_URL;
+    return false;
+  }
+  try{
+    const data=await new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>ko(r.error);r.readAsDataURL(blob);});
+    const r=await F.save({name,mime:blob.type,data});
+    toast(`Guardado en Descargas: ${r?.name||name}`,5000);return true;
+  }catch(e){console.warn('Guardar archivo:',e);toast('No se pudo guardar: '+(e?.message||e),5000);return false;}
+}
+function exportJSON(){const data={profile,db,exported:new Date().toISOString()};return saveFile(`GymTracker_${profile}_backup_${todayStr()}.json`,new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));}
 function triggerImportJSON(){document.getElementById('import-json-input').value='';document.getElementById('import-json-input').click();}
 async function importJSON(event){const file=event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=async(e)=>{
   try{
@@ -333,10 +352,10 @@ function exportXLSX(){
   const rows=[['Fecha','Sesión','Ejercicio','Músculo','Serie','KG','Reps','RPE','e1RM (kg)','Notas']];
   sessions.forEach(s=>{(s.exercises||[]).forEach(ex=>{(ex.sets||[]).forEach((set,si)=>{if(set.kg||set.reps){const rm=calcE1RM(set.kg,set.reps,set.rpe);rows.push([s.date,s.name||s.dayName,ex.name,ex.muscle||'',si+1,set.kg||'',set.reps||'',set.rpe||'',rm||'',ex.notes||'']);}});});});
   const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:12},{wch:12},{wch:40},{wch:16},{wch:6},{wch:7},{wch:7},{wch:7},{wch:12},{wch:30}];
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,'Historial',ws);
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Historial');
   const exMap={};sessions.forEach(s=>{(s.exercises||[]).forEach(ex=>{if(!exMap[ex.name])exMap[ex.name]={name:ex.name,muscle:ex.muscle,count:0,maxRM:0};exMap[ex.name].count++;if(ex.best_e1rm)exMap[ex.name].maxRM=Math.max(exMap[ex.name].maxRM,ex.best_e1rm);});});
-  XLSX.utils.book_append_sheet(wb,'Resumen',XLSX.utils.aoa_to_sheet([['Ejercicio','Músculo','Sesiones','Mejor e1RM (kg)'],...Object.values(exMap).map(e=>[e.name,e.muscle,e.count,e.maxRM||''])]));
-  XLSX.writeFile(wb,`GymTracker_${profile}_${todayStr()}.xlsx`);toast('Descargando Excel…');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Ejercicio','Músculo','Sesiones','Mejor e1RM (kg)'],...Object.values(exMap).map(e=>[e.name,e.muscle,e.count,e.maxRM||''])]),'Resumen');
+  return saveFile(`GymTracker_${profile}_${todayStr()}.xlsx`,new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
 }
 
 // ═══ QUICK START ═══

@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Plugin propio: alarma de fin de descanso (RestAlarmPlugin.java)
         registerPlugin(RestAlarmPlugin.class);
+        // Plugin propio: guardar el historial (Excel / JSON) en Descargas (FileSavePlugin.java)
+        registerPlugin(FileSavePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
