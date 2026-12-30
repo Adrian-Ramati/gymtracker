@@ -13,7 +13,7 @@ public class FileSaveTest {
       try(InputStream in=cr.openInputStream(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,c.getLong(0)))){ ByteArrayOutputStream o=new ByteArrayOutputStream(); byte[] b=new byte[65536]; int n; while((n=in.read(b))>0)o.write(b,0,n); return o.toByteArray(); } } }
   @Test public void guarda() throws Exception {
     sc=ActivityScenario.launch(MainActivity.class);
-    assertEquals("true",wait("!!(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.FileSave)&&location.host==='adrian-ramati.github.io'&&typeof XLSX!=='undefined'&&typeof skipLogin==='function'","true",90));
+    assertEquals("true",wait("!!(window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.FileSave)&&location.host==='adrian-ramati.github.io'&&typeof XLSX!=='undefined'&&document.readyState==='complete'&&typeof navHome==='function'&&typeof hcAutoSync==='function'","true",90));
     // el botón antiguo (blob:) no descarga nada: aquí se carga el código nuevo sobre la web publicada
     js("window.R='';skipLogin();fetch('https://raw.githubusercontent.com/Adrian-Ramati/gymtracker/descargas-historial/js/body.js').then(r=>r.text()).then(t=>{const s=document.createElement('script');s.textContent=t.slice(t.indexOf('// Guarda un archivo.'),t.indexOf('function triggerImportJSON'))+t.slice(t.indexOf('function exportXLSX(){'),t.indexOf('// ═══ QUICK START'));document.head.appendChild(s);"
       +"db.sessions=Array.from({length:1500},(_,i)=>({id:i,date:'2026-12-30',name:'Día ñ',exercises:[{name:'Press banca',muscle:'Pectoral',notes:'á€😀',sets:[{kg:80,reps:8,rpe:8,done:true},{kg:80,reps:8,rpe:8,done:true}]}]}));"
