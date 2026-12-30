@@ -87,6 +87,9 @@ jobs:
       - name: Seguridad (datos con código en el catálogo y en copias restauradas, librerías y conexiones)
         run: python tests/test_seguridad.py
 
+      - name: Descargar el historial en Excel y JSON (navegador y app Android simulada)
+        run: python tests/test_descargas.py
+
       - name: Informe semanal en modo prueba
         run: |
           npm install --prefix scripts
