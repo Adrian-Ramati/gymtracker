@@ -119,7 +119,7 @@
     list('steps', s => isDay(s.date) && (s.steps = toNum(s.steps)) != null);
     list('measures', m => { numKeys(m, ['bf']); return (m.date == null || isDay(m.date)) && (typeof m.week === 'string' || isDay(m.date)); });
     list('biometrics', b => isDay(b.date));
-    if ('profile' in db) { if (isObj(db.profile)) numKeys(db.profile, ['height', 'age']); else delete db.profile; }
+    if ('profile' in db) { if (isObj(db.profile)) { numKeys(db.profile, ['height', 'age', 'weekGoal']); if ('lvFocus' in db.profile && !C.MUSCLES.includes(db.profile.lvFocus)) delete db.profile.lvFocus; } else delete db.profile; }
     return out;
   };
 
@@ -1066,6 +1066,107 @@
     R.recs.sort((a, b) => b.p - a.p);
     if (!R.recs.length) rec(0, 'Todo en orden: mantén el volumen y sigue subiendo cargas o repeticiones.');
     return R;
+  };
+
+  // ── Niveles musculares ──
+  // Puntos 0–100 por músculo. Cada semana entrenada suma 2 × series efectivas / Vol Óptimo (máx. 2);
+  // por debajo de la mitad del Vol Mín no suma, y dos semanas seguidas así restan 1. Las semanas sin ningún
+  // entreno y las de descarga se congelan. Subir de nivel exige además marca mejor (más kg o más reps, o más
+  // e1RM) en un ejercicio directo, vista en 2 sesiones desde la última subida. El antebrazo sigue al bíceps.
+  C.LV_T = [0, 10, 30, 60, 100];
+  C.LV_FOLLOW = { 'Antebrazo': 'Bíceps' };
+  const r1 = v => Math.round(v * 10) / 10;
+  const lvOf = pts => C.LV_T.filter(t => pts >= t).length;
+  const lvEff = (profile, ss) => { // series efectivas por músculo: tope de 10 por sesión, el exceso cuenta la mitad
+    const out = {};
+    ss.forEach(s => {
+      const x = {};
+      (s.exercises || []).forEach(e => { const cr = C.credits(profile, e); (e.sets || []).forEach(st => {
+        if (!C.isWorkSet(st)) return; const rir = C.setRir(st), k = rir == null ? .85 : C.stim(rir);
+        cr.forEach(({ m, w }) => { x[m] = (x[m] || 0) + w * k; });
+      }); });
+      Object.entries(x).forEach(([m, v]) => { out[m] = (out[m] || 0) + Math.min(v, 10) + .5 * Math.max(0, v - 10); });
+    });
+    return out;
+  };
+  const bestSet = a => a.reduce((b, x) => (!b || x.v > b.v || (x.v === b.v && (x.kg > b.kg || (x.kg === b.kg && x.reps > b.reps)))) ? x : b, null);
+  const beats = (x, ref) => (ref.v > 0 && x.v > ref.v + .05) || (x.kg >= ref.kg && x.reps >= ref.reps && (x.kg > ref.kg || x.reps > ref.reps));
+  // Por ejercicio directo del músculo: marca de referencia (antes de `since`) y en cuántas sesiones posteriores se superó
+  const lvProgress = (hist, m, since, end) => {
+    const out = [];
+    for (const k in hist) {
+      const h = hist[k].filter(r => r.m === m && r.d < end); if (!h.length) continue;
+      let base = h.filter(r => r.d < since); if (!base.length) base = [h[0]];
+      const ref = bestSet(base.flatMap(r => r.sets)), last = base[base.length - 1].d;
+      const hits = h.filter(r => r.d >= since && r.d > last && r.sets.some(x => beats(x, ref))).length;
+      out.push({ name: h[h.length - 1].name, kg: ref.kg, reps: ref.reps, hits, last: h[h.length - 1].d });
+    }
+    return out.sort((a, b) => (b.hits - a.hits) || b.last.localeCompare(a.last));
+  };
+
+  C.muscleLevels = (profile, sessions, today) => {
+    const ss = (sessions || []).filter(s => s.date && s.date <= today && (s.exercises || []).some(e => (e.sets || []).some(C.isWorkSet)))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const muscles = C.MUSCLES.filter(m => C.landmarks(profile, m));
+    const thisWeek = C.mondayOf(today), first = ss.length ? C.mondayOf(ss[0].date) : thisWeek;
+    const st = {}; muscles.forEach(m => { st[m] = { pts: 0, level: 1, low: 0, since: first, gain: 0, eff: 0 }; });
+    const byWeek = {}, hist = {};
+    ss.forEach(s => {
+      (byWeek[C.mondayOf(s.date)] = byWeek[C.mondayOf(s.date)] || []).push(s);
+      (s.exercises || []).forEach(e => {
+        const sets = (e.sets || []).filter(x => C.isWorkSet(x) && C.isE1Set(x) && +x.reps > 0)
+          .map(x => ({ kg: +x.kg || 0, reps: +x.reps, v: C.calcE1RM(+x.kg, +x.reps, x.rpe == null || x.rpe === '' ? null : +x.rpe) || 0 }));
+        if (!sets.length) return;
+        const k = fold(e.name); (hist[k] = hist[k] || []).push({ d: s.date, m: C.normMuscle(e.muscle), name: e.name, sets });
+      });
+    });
+    const weeks = [], ups = [];
+    const snapshot = () => { const o = {}; muscles.forEach(m => { const f = C.LV_FOLLOW[m]; o[m] = st[f && st[f] ? f : m].level; }); return o; };
+    for (let w = first; w <= thisWeek; w = C.addDays(w, 7)) {
+      const cur = w === thisWeek, list = byWeek[w] || [], end = C.addDays(w, 7);
+      const frozen = !list.length || C.isDeloadDate(profile, w);
+      const eff = list.length ? lvEff(profile, list) : {};
+      muscles.forEach(m => {
+        const o = st[m], lm = C.landmarks(profile, m), v = eff[m] || 0;
+        if (cur) { o.eff = v; o.gain = 0; }
+        if (frozen || C.LV_FOLLOW[m]) return;
+        const enough = v > 0 && v >= lm.mev / 2;
+        let p = enough ? r1(2 * Math.min(1, v / (lm.mav || 1))) : 0;
+        // La semana en curso solo puede sumar: el descuento se decide cuando termina
+        if (!cur) { if (v < lm.mev / 2) { o.low++; if (o.low >= 2) p = -1; } else o.low = 0; }
+        const before = o.pts;
+        o.pts = r1(Math.max(0, Math.min(100, o.pts + p)));
+        if (cur) o.gain = r1(o.pts - before);
+        const target = lvOf(o.pts);
+        if (target > o.level) {
+          if (lvProgress(hist, m, o.since, end).some(x => x.hits >= 2)) { o.level++; o.since = end; ups.push({ m, level: o.level, week: w }); }
+        } else if (target < o.level) o.level = target;
+      });
+      weeks.push({ week: w, levels: snapshot(), frozen });
+    }
+    const out = {};
+    muscles.forEach(m => {
+      const f = C.LV_FOLLOW[m], src = f && st[f] ? f : m, o = st[src], lm = C.landmarks(profile, src);
+      const eff = r1(st[src].eff), next = o.level < C.LV_T.length ? C.LV_T[o.level] : null;
+      const prog = lvProgress(hist, src, o.since, C.addDays(thisWeek, 7));
+      out[m] = {
+        level: o.level, pts: o.pts, next, follows: src !== m ? src : null,
+        floor: C.LV_T[o.level - 1],
+        blocked: next != null && o.pts >= next && !prog.some(x => x.hits >= 2),
+        direct: prog.length > 0, prog: prog.slice(0, 3),
+        week: { eff, gain: o.gain, mav: lm.mav, mev: lm.mev, left: Math.max(0, Math.ceil(r1(lm.mav - eff))), minLeft: Math.max(0, Math.ceil(r1(lm.mev / 2 - eff))) },
+      };
+    });
+    return { muscles: out, weeks, ups };
+  };
+
+  // Semanas seguidas con al menos `goal` entrenos. La semana en curso suma si ya se cumplió; si no, no rompe la racha.
+  C.weekStreak = (sessions, today, goal) => {
+    const n = {}; (sessions || []).forEach(s => { if (s.date && s.date <= today) n[C.mondayOf(s.date)] = (n[C.mondayOf(s.date)] || 0) + 1; });
+    const cur = C.mondayOf(today), done = n[cur] || 0;
+    let streak = done >= goal ? 1 : 0;
+    for (let w = C.addDays(cur, -7); (n[w] || 0) >= goal; w = C.addDays(w, -7)) streak++;
+    return { streak, done, goal };
   };
 
   root.PPCore = C;

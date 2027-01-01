@@ -655,6 +655,7 @@ async function finishSession(){
   // old one, KEEP its stored duration (the edit timer measures editing, not training).
   if(!isEdit)newSess.durationMin=Math.max(1,Math.round((Date.now()-(sessStartTs||Date.now()))/60000));
   delete newSess.editing;delete newSess.originalId;
+  const lvBefore=isEdit?null:lvData();
   if(isEdit)db.sessions=db.sessions.filter(s=>s.id!==newSess.id);
   db.sessions.push(newSess);
   activeSess=null;clearActiveStash();releaseWakeLock();hideRirAsk();
@@ -662,6 +663,7 @@ async function finishSession(){
   stopRest();vib([50,30,50]);
   toast(isEdit?'Sesión actualizada ✓':'Sesión guardada ✓');
   navHome();
+  if(lvBefore){try{lvSummary(lvBefore,newSess);}catch(e){console.error(e);}}
 }
 
 // ═══ DRAG & DROP ═══

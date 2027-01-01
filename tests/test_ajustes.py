@@ -26,7 +26,7 @@ with sync_playwright() as p:
 
     # ── Portada ──
     t = ev("()=>[...document.querySelectorAll('#s-home .hcard-head span')].map(e=>e.textContent)")
-    check('A1. Portada sin la tarjeta "Progreso de fuerza"', 'Progreso de fuerza' not in t and t == ['Calendario semanal', 'Índice de hipertrofia'], t)
+    check('A1. Portada sin la tarjeta "Progreso de fuerza"', 'Progreso de fuerza' not in t and t == ['Calendario semanal', 'Niveles', 'Índice de hipertrofia'], t)
     check('A2. El menú inferior sigue llevando a Progreso', ev("()=>!!document.getElementById('bn-stats')"))
 
     # ── Progreso: músculo activado según el ejercicio ──

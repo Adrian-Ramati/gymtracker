@@ -224,7 +224,7 @@ def run():
         ev(SEED); page.wait_for_timeout(700)
         st = ev("""()=>({name:document.querySelector('.cta-main b').textContent,btns:[...document.querySelectorAll('.cta-row button')].map(b=>b.textContent.trim()),
            titles:[...document.querySelectorAll('#s-home .hcard-head span')].map(e=>e.textContent),kpis:[...document.querySelectorAll('#hc-kpis small')].map(e=>e.textContent)})""")
-        check('R8. Portada: Siguiente rutina T2, Repetir/Otra, tarjetas y fichas', st['name'] == 'T2' and st['btns'] == ['Repetir', 'Otra'] and st['titles'] == ['Calendario semanal', 'Índice de hipertrofia'] and st['kpis'] == ['sesiones', 'series', 'kg movidos', 'tiempo'], st)
+        check('R8. Portada: Siguiente rutina T2, Repetir/Otra, tarjetas y fichas', st['name'] == 'T2' and st['btns'] == ['Repetir', 'Otra'] and st['titles'] == ['Calendario semanal', 'Niveles', 'Índice de hipertrofia'] and st['kpis'] == ['sesiones', 'series', 'kg movidos', 'tiempo'], st)
         page.click('#bn-stats'); page.wait_for_timeout(800)
         st = ev("()=>({t:document.querySelector('.px-title').textContent,d:document.getElementById('px-delta').textContent,best:document.querySelector('.px-tile.best b').textContent,n:pChart?.data.datasets[0].data.length,mus:document.querySelectorAll('.px-mrow').length,act:document.getElementById('px-act').innerText})")
         check('R9. Pantalla Progreso: gráfica, mejor 1RM, progresión y músculo activado', st['t'] == 'Progreso de Fuerza' and st['d'] == ': +4.2kg' and st['best'] == '26.2' and st['n'] == 7 and st['mus'] >= 1 and 'Pasos hoy' in st['act'], st)

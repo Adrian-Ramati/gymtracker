@@ -370,5 +370,44 @@ t('check-in v2: cansancio, agujetas y dolor solo tocan los ejercicios de ese mú
   e = ex(); assert.deepEqual(C.muscleAdjust(e, null), []); assert.ok(e.every(x => !x.adj));
 });
 
+// ── Niveles musculares ──
+const LP = { landmarks: { Pectoral: { mev: 8, mav: 10, mrv: 20 } } };
+const ses = (week, sets, kg = 80, reps = 8, extra = {}) => ({ id: week, date: C.addDays('2026-01-05', week * 7), exercises: [{ name: 'Press banca', muscle: 'Pectoral', sec: [],
+  sets: Array.from({ length: sets }, () => ({ kg, reps, rpe: 9, done: true, ...extra })) }] });
+const lv = (list, week) => C.muscleLevels(LP, list, C.addDays('2026-01-05', week * 7 + 6)).muscles;
+const weeksOf = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+t('niveles: puntos proporcionales, máx. 2 por semana y 0 bajo la mitad del Vol Mín', () => {
+  assert.equal(lv([ses(0, 10)], 0).Pectoral.pts, 2);
+  assert.equal(lv([ses(0, 5)], 0).Pectoral.pts, 1);
+  assert.equal(lv([ses(0, 3)], 0).Pectoral.pts, 0);
+  assert.equal(lv([ses(0, 30)], 0).Pectoral.pts, 2);
+});
+t('niveles: calentamientos no cuentan', () => assert.equal(lv([ses(0, 10, 80, 8, { type: 'warmup' })], 0).Pectoral.pts, 0));
+t('niveles: sin mejorar marca se queda bloqueado con la barra llena', () => {
+  const P = lv(weeksOf(8, i => ses(i, 10)), 7).Pectoral;
+  assert.equal(P.level, 1); assert.equal(P.pts, 16); assert.equal(P.blocked, true); assert.equal(P.prog[0].hits, 0);
+});
+t('niveles: más reps en 2 sesiones sube de nivel; en 1 sola no', () => {
+  const base = weeksOf(6, i => ses(i, 10));
+  assert.equal(lv([...base, ses(6, 10, 80, 9)], 6).Pectoral.level, 1);
+  assert.equal(lv([...base, ses(6, 10, 80, 9), ses(7, 10, 80, 9)], 7).Pectoral.level, 2);
+  assert.equal(lv([...base, ses(6, 10, 82.5, 8), ses(7, 10, 82.5, 8)], 7).Pectoral.level, 2);
+});
+t('niveles: semanas sin entrenar congeladas y dos semanas flojas seguidas restan', () => {
+  assert.equal(lv([ses(0, 10)], 10).Pectoral.pts, 2);
+  assert.equal(lv([ses(0, 10), ses(1, 10), ses(2, 1), ses(3, 1)], 4).Pectoral.pts, 3);
+});
+t('niveles: la semana en curso nunca resta', () => assert.equal(lv([ses(0, 10), ses(1, 1), ses(2, 1)], 2).Pectoral.pts, 2));
+t('niveles: el antebrazo sigue al bíceps', () => {
+  const s = weeksOf(3, i => ({ id: i, date: C.addDays('2026-01-05', i * 7), exercises: [{ name: 'Curl', muscle: 'Bíceps', sec: [], sets: Array.from({ length: 14 }, () => ({ kg: 20, reps: 10, rpe: 9, done: true })) }] }));
+  const M = C.muscleLevels({}, s, '2026-01-25').muscles;
+  assert.equal(M.Antebrazo.pts, M['Bíceps'].pts); assert.equal(M.Antebrazo.follows, 'Bíceps'); assert.ok(M.Antebrazo.pts > 0);
+});
+t('racha de semanas completas', () => {
+  const s = ['2026-01-05', '2026-01-07', '2026-01-12', '2026-01-14', '2026-01-19'].map(date => ({ date }));
+  assert.deepEqual(C.weekStreak(s, '2026-01-20', 2), { streak: 2, done: 1, goal: 2 });
+  assert.equal(C.weekStreak(s, '2026-02-10', 2).streak, 0);
+});
+
 console.log(`\n${ok}/${ok + fail} OK`);
 process.exit(fail ? 1 : 0);
