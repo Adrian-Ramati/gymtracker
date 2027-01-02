@@ -9,12 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Process;
@@ -80,12 +74,13 @@ public class RestPipPlugin extends Plugin {
     public void update(PluginCall call) {
         final boolean a = Boolean.TRUE.equals(call.getBoolean("active", false));
         final boolean d = Boolean.TRUE.equals(call.getBoolean("done", false));
-        final Double end = call.getDouble("end", 0.0), warn = call.getDouble("warn", 20000.0);
+        // optLong y no getDouble: una hora en ms llega como Long y el getDouble de Capacitor la descarta
+        final long end = call.getData().optLong("end", 0), warn = call.getData().optLong("warn", 20000);
         final String ex = call.getString("ex", ""), big = call.getString("big", ""), sub = call.getString("sub", ""), next = call.getString("next", "");
         getActivity().runOnUiThread(() -> {
             active = a;
             done = d;
-            view.set(ex, big, sub, next, end == null ? 0 : end.longValue(), warn == null ? 20000 : warn.longValue());
+            view.set(ex, big, sub, next, end, warn);
             applyParams();
             call.resolve();
         });
@@ -126,52 +121,31 @@ public class RestPipPlugin extends Plugin {
     private RemoteAction action(int req, String a, String title) {
         Intent i = new Intent(ACTION).setPackage(getContext().getPackageName()).putExtra("a", a);
         PendingIntent pi = PendingIntent.getBroadcast(getContext(), 7100 + req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        return new RemoteAction(Icon.createWithBitmap(icon(a)), title, title, pi);
+        return new RemoteAction(Icon.createWithResource(getContext(), icon(a)), title, title, pi);
     }
 
-    /** Iconos en blanco: −30, +30, saltar y ✓. */
-    private static Bitmap icon(String a) {
-        int n = 96;
-        Bitmap bm = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bm);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(Color.WHITE);
-        if (a.equals("minus") || a.equals("plus")) {
-            p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-            p.setTextAlign(Paint.Align.CENTER);
-            String t = a.equals("minus") ? "\u221230" : "+30";
-            p.setTextSize(60);
-            p.setTextSize(60 * Math.min(1.1f, 94 / p.measureText(t)));
-            c.drawText(t, n / 2f, n / 2f - (p.ascent() + p.descent()) / 2, p);
-        } else if (a.equals("skip")) {
-            Path q = new Path();
-            q.moveTo(20, 18); q.lineTo(20, 78); q.lineTo(64, 48); q.close();
-            c.drawPath(q, p);
-            c.drawRect(66, 18, 78, 78, p);
-        } else {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(13);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeJoin(Paint.Join.ROUND);
-            Path q = new Path();
-            q.moveTo(18, 50); q.lineTo(39, 71); q.lineTo(78, 27);
-            c.drawPath(q, p);
+    /** Iconos como recurso, no como bitmap: en Android 11 un bitmap hace caer el menú de la ventana. */
+    private static int icon(String a) {
+        switch (a) {
+            case "minus": return R.drawable.pip_minus;
+            case "plus": return R.drawable.pip_plus;
+            case "skip": return R.drawable.pip_skip;
+            default: return R.drawable.pip_done;
         }
-        return bm;
     }
 
     /** El usuario sale de la app (gesto de inicio, recientes). Desde Android 12 la ventana se abre sola; antes, aquí. */
     void leaving() {
         if (!active || !supported()) return;
         freeze(true);
+        show(true);   // ya antes de encogerse, para que no se vea la página en miniatura
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             try { getActivity().enterPictureInPictureMode(params()); } catch (Exception e) { Log.w("RestPip", "no se pudo abrir", e); }
         }
     }
 
     void modeChanged(boolean in) {
-        view.setVisibility(in ? View.VISIBLE : View.GONE);
-        view.tick();
+        show(in);
         if (!in) freeze(false);
         JSObject o = new JSObject();
         o.put("pip", in);
@@ -180,7 +154,14 @@ public class RestPipPlugin extends Plugin {
 
     @Override
     protected void handleOnResume() {
-        if (!getActivity().isInPictureInPictureMode()) freeze(false);
+        if (getActivity().isInPictureInPictureMode()) return;
+        show(false);
+        freeze(false);
+    }
+
+    private void show(boolean on) {
+        view.setVisibility(on ? View.VISIBLE : View.GONE);
+        view.tick();
     }
 
     /** La página conserva su tamaño mientras está la ventana: si se encogiera, perderías el sitio por donde ibas. */
