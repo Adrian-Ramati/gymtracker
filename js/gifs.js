@@ -19,7 +19,7 @@ async function prefetchGifs(names){
     if(!('caches' in window)||!GIF_DB||navigator.onLine===false||navigator.connection?.saveData)return 0;
     const urls=[...new Set(names.map(getGif).filter(Boolean).flatMap(e=>[gifUrl(e),gifThumb(e)]))];
     const c=await caches.open(GIF_CACHE);let n=0;
-    for(const u of urls){if(await c.match(u))continue;try{const r=await fetch(u,{mode:'cors'});if(r.ok){await c.put(u,r);n++;}}catch(e){}}
+    for(const u of urls){if(await c.match(u))continue;try{const r=await gifFetch(u);if(r.ok){await c.put(u,r);n++;}}catch(e){}}
     return n;
   }catch(e){return 0;}
 }
