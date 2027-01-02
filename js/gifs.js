@@ -1,6 +1,7 @@
 // gifs.js — Animaciones de ejercicios (dataset hasaneyldrm) y ajustes sincronizados en profiles.settings.
 // ─── GIFs (hasaneyldrm/exercises-dataset · media © Gym visual) ───────
-const GIF_BASE='https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/main/';
+// Fijado a la última versión con los GIF: el 31-12-2026 se retiraron de la rama main
+const GIF_BASE='https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/7455efae41b330c265e7cd4b78dfa848e7ce5ebd/';
 let GIF_DB=null,GIF_AUTO={};
 function gifUrl(e){return `${GIF_BASE}videos/${e.i}-${e.m}.gif`;}
 function gifThumb(e){return `${GIF_BASE}images/${e.i}-${e.m}.jpg`;}
@@ -115,7 +116,7 @@ function setGif(id){
 // settingsAt: cuándo se cambió algo por última vez. Al abrir la app gana la copia más reciente (local o
 // Supabase); antes ganaba siempre Supabase y, si la subida había fallado, los cambios se perdían.
 const SETTINGS_KEYS=['restDays','gifMap','landmarks','secMap','mesoLog','effortMode','warmEx','stall'];
-function settingsObj(p){p=p||{};return {restDays:p.restDays||[],gifMap:p.gifMap||{},landmarks:p.landmarks||{},secMap:p.secMap||{},mesoLog:p.mesoLog||[],effortMode:p.effortMode||null,warmEx:p.warmEx||{},stall:p.stall||{}};}
+function settingsObj(p){p=p||{};return {restDays:p.restDays||[],gifMap:p.gifMap||{},landmarks:p.landmarks||{},secMap:p.secMap||{},mesoLog:p.mesoLog||[],effortMode:p.effortMode||null,warmEx:p.warmEx||{},stall:p.stall||{},...(p.lvFocus?{lvFocus:p.lvFocus}:{}),...(p.weekGoal?{weekGoal:p.weekGoal}:{})};}
 function stampSettings(){
   if(!db.profile)db.profile={};
   const sig=JSON.stringify(settingsObj(db.profile));

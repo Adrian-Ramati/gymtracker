@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self' https://yltxrtuebbpckehsfhex.supabase.co https://raw.githubusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="pp-version" content="2026-12-30a">
+<meta name="pp-version" content="2027-01-01a">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#070b14">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -56,6 +56,10 @@
         <div class="wk-strip" id="hc-strip"></div>
         <div class="hc-kpis" id="hc-kpis"></div>
       </div>
+      <div class="hcard" onclick="navTo('vol')">
+        <div class="hcard-head"><span>Niveles</span><em>músculo a músculo</em><i>›</i></div>
+        <div id="lv-mini"></div>
+      </div>
       <div class="hcard" onclick="navTo('hyper')">
         <div class="hcard-head"><span>Índice de hipertrofia</span><em>últimos 28 días</em><i>›</i></div>
         <div id="hi-mini"></div>
@@ -75,7 +79,13 @@
           <div class="body-lbl"><span>frente</span><span>espalda</span></div>
           <div class="body-tip" id="body-tip">Toca un músculo</div>
           <div class="vol-legend" id="vol-legend"></div>
+          <div id="lv-sel"></div>
+          <div id="lv-evo"></div>
           <div id="rec-list" hidden></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Niveles musculares <span>crecen con series y marcas</span></div>
+          <div id="lv-card"></div>
         </div>
         <div class="card">
           <div class="card-title">Volume Landmarks <span id="vol-week-lbl">vs Vol Mín · Óptimo · Máx</span></div>
@@ -511,6 +521,14 @@
 </div>
 
 <!-- SESSION DETAIL -->
+<div class="overlay" id="ov-lvl" onclick="closeLvSummary(event)">
+  <div class="modal" style="max-height:88vh;border-radius:20px 20px 0 0">
+    <div class="mhandle"></div>
+    <div id="lvl-title" style="font-size:17px;font-weight:700;margin-bottom:12px">Así han crecido hoy</div>
+    <div class="mscroll" id="lvl-body"></div>
+    <button class="save-measure-btn" onclick="closeLvSummary()">Seguir</button>
+  </div>
+</div>
 <div class="overlay" id="ov-detail" onclick="closeDetail(event)">
   <div class="modal" style="max-height:92vh;border-radius:20px 20px 0 0">
     <div class="mhandle"></div>
@@ -710,7 +728,9 @@
 <script src="js/activity.js"></script>
 <script src="js/timers.js"></script>
 <script src="js/calendar.js"></script>
+<script src="js/figlv.js"></script>
 <script src="js/figure.js"></script>
+<script src="js/levels.js"></script>
 <script src="js/gifs.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/exview.js"></script>

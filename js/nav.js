@@ -59,6 +59,7 @@ function renderHome(){
   document.getElementById('hc-week-sub').textContent=`${st.sessions.length} de ${Math.max((db.templates||[]).length,1)} sesiones`;
   document.getElementById('hc-kpis').innerHTML=`<div><b>${st.sessions.length}${dl(st.sessions.length,pv.sessions.length)}</b><small>sesiones</small></div><div><b>${st.sets}${dl(st.sets,pv.sets)}</b><small>series</small></div><div><b>${st.ton>=1000?(st.ton/1000).toFixed(1)+'t':st.ton}</b><small>kg movidos</small></div><div><b>${st.min>=60?(st.min/60).toFixed(1)+'h':st.min+'m'}</b><small>tiempo</small></div>`;
   renderHomeHyper();
+  lvHomeCard();
 }
 // ── utilidades de gráfica (línea violeta con degradado, como la maqueta) ──
 function purpleDS(data,pr){return{data,borderColor:'#c084fc',borderWidth:2.5,pointRadius:pr,pointHoverRadius:pr+1,pointBackgroundColor:'#e9d5ff',pointBorderColor:'#a855f7',pointBorderWidth:2,fill:true,tension:.4,
@@ -148,6 +149,8 @@ function renderVolScr(){
   document.getElementById('vol-sub').textContent=`${f(days[0])} – ${f(days[6])} · ${st.sets} series · ${st.sessions.length} sesiones`;
   renderBodyHeat(st.by);
   renderRecovery();
+  renderLevels();
+  lvShowSel();
   renderVolBars(st.by);
   renderBalance(st.by,st.sets);
   renderDashWeekChart();

@@ -96,6 +96,7 @@ with sync_playwright() as p:
     st = ev("()=>({done:activeSess.exercises[1].sets[1].done,left:Math.round((restEndTs-Date.now())/1000)})")
     check('X13. Desactivado, un toque = serie hecha con el descanso entero', st['done'] and abs(st['left'] - full) <= 2, (full, st))
     ev("()=>{hideRirAsk();stopRest();toggleSplit(1);finishSession()}"); page.wait_for_timeout(500)
+    ev("()=>closeLvSummary()")  # resumen de niveles al terminar
     ev("()=>{startFromTmpl('t1');preSessGo(true)}"); page.wait_for_timeout(400)
     check('X14. La próxima vez ese ejercicio arranca con el descanso dividido', ev("()=>activeSess.exercises.find(e=>e.name==='Press banca')?.split") is True)
     check('X15. En el editor de rutinas no aparece el botón (es de la sesión en marcha)', ev("()=>{const a=activeSess;cancelSession&&0;return true}") and ev("()=>{const save=activeSess;activeSess=null;openEditTmpl('t1');const n=document.querySelectorAll('#tmpledit-exs .ec-split').length;exitTmplEdit();return n}") == 0)

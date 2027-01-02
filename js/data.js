@@ -146,7 +146,7 @@ async function loadDBFromSupabase(){
       // Si la local es más nueva (la subida falló o no llegó), se queda y se vuelve a subir.
       const localNewer=prevProf&&(prevProf.settingsAt||0)>(st.settingsAt||0);
       const src=localNewer?prevProf:st;
-      if(src.restDays)db.profile.restDays=src.restDays;if(src.gifMap)db.profile.gifMap=src.gifMap;if(src.landmarks)db.profile.landmarks=src.landmarks;if(src.secMap)db.profile.secMap=src.secMap;if(Array.isArray(src.mesoLog))db.profile.mesoLog=src.mesoLog;if(src.effortMode)db.profile.effortMode=src.effortMode;if(src.warmEx)db.profile.warmEx=src.warmEx;if(src.stall)db.profile.stall=src.stall;
+      if(src.restDays)db.profile.restDays=src.restDays;if(src.gifMap)db.profile.gifMap=src.gifMap;if(src.landmarks)db.profile.landmarks=src.landmarks;if(src.secMap)db.profile.secMap=src.secMap;if(Array.isArray(src.mesoLog))db.profile.mesoLog=src.mesoLog;if(src.effortMode)db.profile.effortMode=src.effortMode;if(src.warmEx)db.profile.warmEx=src.warmEx;if(src.stall)db.profile.stall=src.stall;if(src.lvFocus)db.profile.lvFocus=src.lvFocus;else delete db.profile.lvFocus;if(src.weekGoal)db.profile.weekGoal=+src.weekGoal;
       db.profile.settingsAt=src.settingsAt||0;db.profile.settingsSig=JSON.stringify(settingsObj(db.profile));
       if(localNewer)setTimeout(saveSettingsRemote,0);
       if(pRes.data.templates&&pRes.data.templates.length) db.templates=pRes.data.templates;
