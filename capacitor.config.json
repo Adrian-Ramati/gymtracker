@@ -3,7 +3,6 @@
   "appName": "Peak Physique",
   "webDir": "www",
   "server": {
-    "url": "https://adrian-ramati.github.io/gymtracker/",
     "androidScheme": "https",
     "errorPath": "offline.html"
   },
