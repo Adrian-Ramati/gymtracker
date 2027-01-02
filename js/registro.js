@@ -138,6 +138,7 @@ function chooseRir(r){
     updateE1RMRow(ei);persistActive();vib(15);
   }
   hideRirAsk();
+  pipAskRir(); // si quedan series hechas desde la ventana flotante, la siguiente
 }
 
 // ═══ PRESUPUESTO DE TIEMPO, SUPERSERIES Y RAMPA DE CALENTAMIENTO ═══

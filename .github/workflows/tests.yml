@@ -96,6 +96,9 @@ jobs:
       - name: Copia privada de las animaciones
         run: python tests/test_gifs_privados.py
 
+      - name: Ventana flotante del entreno (plugin Android simulado)
+        run: python tests/test_ventana.py
+
       - name: Informe semanal en modo prueba
         run: |
           npm install --prefix scripts
