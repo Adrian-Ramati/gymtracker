@@ -64,6 +64,8 @@ with sync_playwright() as p:
     check('V14. …y lo apunta en su serie', ev("()=>activeSess.exercises[0].sets.map(s=>s.rpe)") == [8, 9, 10])
     act('skip'); act('done'); s = last()
     check('V15. Última serie hecha: avisa de que puedes finalizar, sin ✓', s['big'] == 'Hecho' and s['done'] is False and s['next'] == 'Última serie hecha', s)
+    start([EX('Press banca', 'Pectoral', [{'kg': 80, 'reps': 8}] * 3)]); ev("()=>toggleDone(0,0)"); act('skip'); act('done'); ev("()=>{PL.mode({pip:true});PL.mode({pip:false})}"); a = q(); ev("()=>chooseRir(2)"); b = q(); ev("()=>chooseRir(2)")
+    check('V14b. Si te fuiste sin contestar el RIR de una serie, también se pregunta al volver', a.endswith('1') and b.endswith('2') and q() == '', (a, b))
     # casos especiales
     start([EX('Press banca', 'Pectoral', [None, None])]); s = last()
     check('V16. Sin peso conocido no ofrece ✓', s['done'] is False and s['big'] == 'Serie 1 de 2' and 'Ábrela' in s['sub'], s)

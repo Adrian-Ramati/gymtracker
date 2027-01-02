@@ -53,6 +53,8 @@ function pipDone(){
   const k=document.getElementById(`kg_${n.ei}_${n.si}`),r=document.getElementById(`rp_${n.ei}_${n.si}`);
   if(k&&k.value===''&&v.kg!=null)k.value=v.kg;if(r&&r.value==='')r.value=v.reps;
   const s=activeSess.exercises[n.ei].sets[n.si];
+  // Si te fuiste con la pregunta del RIR abierta, esa serie también queda pendiente
+  const q=rirTarget&&activeSess.exercises[rirTarget.ei]?.sets[rirTarget.si];if(q&&!pipPend.includes(q))pipPend.push(q);
   toggleDone(n.ei,n.si);
   if(s.done&&!isWarm(s)&&!hasRpe(s))pipPend.push(s);
 }
