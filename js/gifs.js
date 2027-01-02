@@ -1,6 +1,7 @@
 // gifs.js — Animaciones de ejercicios (dataset hasaneyldrm) y ajustes sincronizados en profiles.settings.
 // ─── GIFs (hasaneyldrm/exercises-dataset · media © Gym visual) ───────
-const GIF_BASE='https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/main/';
+// Fijado a la última versión con los GIF: el 31-12-2026 se retiraron de la rama main
+const GIF_BASE='https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/7455efae41b330c265e7cd4b78dfa848e7ce5ebd/';
 let GIF_DB=null,GIF_AUTO={};
 function gifUrl(e){return `${GIF_BASE}videos/${e.i}-${e.m}.gif`;}
 function gifThumb(e){return `${GIF_BASE}images/${e.i}-${e.m}.jpg`;}
