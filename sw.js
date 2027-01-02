@@ -4,7 +4,7 @@
 // · Animaciones de ejercicios (GitHub): primero caché; se guardan al verlas o al precargarlas.
 // · Librerías (Chart.js, Supabase, xlsx): en js/vendor, con la app. Fuentes: caché y se refrescan en segundo plano.
 // · Supabase y el resto de APIs: siempre por red (no se guardan).
-const VERSION = 'pp-2027-01-01a';
+const VERSION = 'pp-2027-01-02a';
 const APP_CACHE = 'app-' + VERSION;
 const GIF_CACHE = 'pp-gifs-v1';   // mismo nombre en js/gifs.js (precarga)
 const CDN_CACHE = 'pp-cdn-v2';
@@ -12,7 +12,7 @@ const MAX_GIFS = 600;
 const ASSETS = [
   './', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './exgifs.json', './css/app.css',
   './js/core.js', './js/state.js', './js/data.js', './js/train.js', './js/library.js', './js/body.js',
-  './js/activity.js', './js/timers.js', './js/calendar.js', './js/figlv.js', './js/figure.js', './js/levels.js', './js/gifs.js', './js/nav.js',
+  './js/activity.js', './js/timers.js', './js/calendar.js', './js/figlv.js', './js/figure.js', './js/levels.js', './js/gifs.js', './js/gifcopy.js', './js/nav.js',
   './js/exview.js', './js/hyper.js', './js/meso.js', './js/registro.js', './js/desbloqueo.js', './js/recuperacion.js', './js/health.js', './js/main.js',
   './js/vendor/chart-4.4.1.js', './js/vendor/supabase-2.121.0.js', './js/vendor/xlsx-0.18.5.js',
 ];
@@ -69,7 +69,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) { e.respondWith(networkFirst(req)); return; }
-  if (isGif(url)) { e.respondWith(gifFirst(req)); return; }
+  if (isGif(url) && !url.searchParams.has('copia')) { e.respondWith(gifFirst(req)); return; }
   if (CDN_HOSTS.includes(url.hostname)) { e.respondWith(staleWhileRevalidate(req)); return; }
   // Supabase, Anthropic, etc.: sin interceptar
 });

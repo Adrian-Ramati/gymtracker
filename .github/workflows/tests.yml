@@ -93,6 +93,9 @@ jobs:
       - name: Niveles musculares (figura, detalle, misión, racha, evolución y resumen)
         run: python tests/test_niveles.py
 
+      - name: Copia privada de las animaciones
+        run: python tests/test_gifs_privados.py
+
       - name: Informe semanal en modo prueba
         run: |
           npm install --prefix scripts
