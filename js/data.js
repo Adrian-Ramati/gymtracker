@@ -366,13 +366,14 @@ function updateSyncBadge(){
 // backgrounded web apps freely. Without this, a phone call mid-workout = data loss.
 function activeKey(){return 'gt_active_'+(supabaseUser?.id||'local');}
 function persistActive(){
+  pipSync(); // ventana flotante (js/ventana.js)
   try{
     if(activeSess&&!activeSess.isTmplEdit)
       localStorage.setItem(activeKey(),JSON.stringify({sess:activeSess,startedAt:sessStartTs||Date.now()}));
     else localStorage.removeItem(activeKey());
   }catch(e){}
 }
-function clearActiveStash(){try{localStorage.removeItem(activeKey());}catch(e){}}
+function clearActiveStash(){pipSync();try{localStorage.removeItem(activeKey());}catch(e){}}
 async function checkRestoreSession(){
   if(activeSess)return;
   let stash=null;

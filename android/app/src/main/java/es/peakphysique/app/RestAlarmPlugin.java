@@ -41,12 +41,13 @@ public class RestAlarmPlugin extends Plugin {
     @PluginMethod
     public void schedule(PluginCall call) {
         Context ctx = getContext();
-        Double at = call.getDouble("at");
-        if (at == null) { call.reject("falta 'at'"); return; }
+        // optLong y no getDouble: la hora en ms llega como Long y el getDouble de Capacitor la descarta (la alarma no se programaba nunca)
+        long at = call.getData().optLong("at", 0);
+        if (at <= 0) { call.reject("falta 'at'"); return; }
         getContext().getSharedPreferences("rest-alarm", Context.MODE_PRIVATE).edit().remove("rung").apply();
-        PendingIntent pi = pending(ctx, call.getString("title", "Descanso terminado"), call.getString("body", "A por la siguiente serie"), at.longValue());
+        PendingIntent pi = pending(ctx, call.getString("title", "Descanso terminado"), call.getString("body", "A por la siguiente serie"), at);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-        long when = at.longValue();
+        long when = at;
         JSObject ret = new JSObject();
         // 1 · Cuenta atrás en primer plano: evita que el sistema congele la app con la pantalla bloqueada
         boolean fgs = false;

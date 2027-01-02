@@ -149,6 +149,7 @@ async function fillAlarmDiag(){
     out[0]=`<div class="al-row">App ${esc(i.version||'?')} · Web ${esc(WEB_V)}</div>`;
     out.push(row(i.notifications,'Notificaciones permitidas'));
     out.push(row(i.exact,'Alarmas exactas permitidas'));
+    const pw=await restPip()?.info?.().catch(()=>null);if(pw)out.push(row(pw.allowed,'Ventana flotante permitida'));
     out.push(row(i.alarmVolume>0,`Volumen de alarma ${i.alarmVolume}/${i.alarmVolumeMax}`));
     out.push(row(i.batteryUnrestricted,`Batería sin restricciones${/xiaomi|redmi|poco/i.test(i.manufacturer||'')?' e «Inicio automático» activado (Xiaomi)':''}`));
     const lg=String(i.log||'').split(';').filter(Boolean).slice(-8).map(x=>{const[t,...e]=x.split('|');const d=new Date(+t);return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')} ${esc(e.join('|'))}`;});
@@ -168,7 +169,7 @@ function startRest(secs){
   restEndTs=Date.now()+(secs||90)*1000;
   const pill=document.getElementById('rest-pill');pill.style.display='flex';
   tickRest();
-  restIv=setInterval(tickRest,1000);
+  restIv=setInterval(tickRest,1000);pipSync();
   scheduleRestNotification(restEndTs);
 }
 function tickRest(){
@@ -195,8 +196,8 @@ function tickRest(){
 }
 function updateRestUI(){const m=Math.floor(restLeft/60),s=restLeft%60;const el=document.getElementById('rest-time');if(el)el.textContent=m+':'+(s<10?'0':'')+s;if(lockOn)updateLockRest();}
 // ±30 s. Si al restar ya no queda descanso, se acaba sin pitar (lo has cortado tú)
-function restAdd(s){if(restEndTs===null)return;restEndTs+=s*1000;if(restEndTs-Date.now()<1000){stopRest();toast('Descanso terminado');return;}tickRest();if(restEndTs!==null)scheduleRestNotification(restEndTs);}
-function endRest(keepAlarm){clearInterval(restIv);restIv=null;restEndTs=null;if(lockOn)setTimeout(updateLockRest,0);const p=document.getElementById('rest-pill');if(p)p.style.display='none';if(keepAlarm)restNativeArmed=false;else cancelRestNotification();}
+function restAdd(s){if(restEndTs===null)return;restEndTs+=s*1000;if(restEndTs-Date.now()<1000){stopRest();toast('Descanso terminado');return;}tickRest();pipSync();if(restEndTs!==null)scheduleRestNotification(restEndTs);}
+function endRest(keepAlarm){clearInterval(restIv);restIv=null;restEndTs=null;pipSync();if(lockOn)setTimeout(updateLockRest,0);const p=document.getElementById('rest-pill');if(p)p.style.display='none';if(keepAlarm)restNativeArmed=false;else cancelRestNotification();}
 function stopRest(){endRest(false);}
 // On wake/foreground, immediately resync both timers with the wall clock
 document.addEventListener('visibilitychange',()=>{
